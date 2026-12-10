@@ -33,7 +33,12 @@ func WriteValidation(w http.ResponseWriter, fields map[string]string) {
 
 // DecodeJSON reads a request body safely: size-limited, strict, single object.
 func DecodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MB
+	return DecodeJSONLimit(w, r, dst, 1<<20) // 1 MB default
+}
+
+// DecodeJSONLimit is DecodeJSON with a custom size limit, for roads that accept photos.
+func DecodeJSONLimit(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {

@@ -14,6 +14,9 @@ type Config struct {
 	EmailFrom        string
 	EmailFromName    string
 	TrustedProxyHops int
+	DojahBaseURL   string
+	DojahAppID     string
+	DojahSecretKey string
 }
 
 func Load() (Config, error) {
@@ -24,6 +27,9 @@ func Load() (Config, error) {
 		BrevoAPIKey:   os.Getenv("BREVO_API_KEY"),
 		EmailFrom:     os.Getenv("EMAIL_FROM"),
 		EmailFromName: getEnv("EMAIL_FROM_NAME", "PaySplit"),
+		DojahBaseURL:   getEnv("DOJAH_BASE_URL", "https://sandbox.dojah.io"),
+		DojahAppID:     os.Getenv("DOJAH_APP_ID"),
+		DojahSecretKey: os.Getenv("DOJAH_SECRET_KEY"),
 	}
 	if cfg.DatabaseURL == "" {
 		return cfg, fmt.Errorf("DATABASE_URL is not set")

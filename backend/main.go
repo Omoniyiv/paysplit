@@ -19,6 +19,7 @@ import (
 	"paysplit/internal/email"
 	"paysplit/internal/httpx"
 	"paysplit/internal/profile"
+	"paysplit/internal/kyc"
 )
 
 func main() {
@@ -57,6 +58,20 @@ func main() {
 
 	profileHandler := &profile.Handler{Pool: pool}
 
+	providers := map[string]kyc.Provider{}
+	if cfg.DojahAppID != "" && cfg.DojahSecretKey != "" {
+		providers["NG"] = kyc.NewDojah(cfg.DojahBaseURL, cfg.DojahAppID, cfg.DojahSecretKey)
+	} else {
+		log.Println("Dojah keys not set: identity verification is unavailable")
+	}
+	kycHandler := &kyc.Handler{Pool: pool, Router: kyc.NewRouter(providers), Mailer: mailer}
+
+	// Count KYC attempts per user, not per address: each real check costs money in live mode.
+	kycAttemptKey := func(r *http.Request) (string, error) {
+		u, _ := auth.UserFrom(r.Context())
+		return "kyc:" + u.ID, nil
+	}
+
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	if cfg.TrustedProxyHops > 0 {
@@ -93,6 +108,10 @@ func main() {
 			p.Use(authHandler.RequireUser)
 			p.Get("/me", authHandler.Me)
 			p.Put("/me/profile", profileHandler.Update)
+			p.Get("/me", authHandler.Me)
+			p.Put("/me/profile", profileHandler.Update)
+			p.Get("/kyc", kycHandler.Status)
+			p.With(httprate.LimitBy(5, 10*time.Minute, kycAttemptKey)).Post("/kyc", kycHandler.Submit)
 		})
 	})
 

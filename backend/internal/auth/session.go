@@ -191,3 +191,18 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	u, _ := UserFrom(r.Context())
 	httpx.WriteJSON(w, http.StatusOK, u)
 }
+
+
+// RequireKYCApproved blocks restricted financial actions until verification is approved.
+// It must run after RequireUser.
+func RequireKYCApproved(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, ok := UserFrom(r.Context())
+		if !ok || u.KYCStatus != "approved" {
+			httpx.WriteError(w, http.StatusForbidden, "kyc_required",
+				"Complete identity verification to use this feature.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
