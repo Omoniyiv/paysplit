@@ -19,6 +19,7 @@ import (
 
 	"paysplit/internal/email"
 	"paysplit/internal/httpx"
+	"paysplit/internal/audit"
 )
 
 type Handler struct {
@@ -230,13 +231,7 @@ func (h *Handler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 // ---------- Helpers ----------
 
 func (h *Handler) audit(ctx context.Context, userID *string, action string, r *http.Request) {
-	_, err := h.Pool.Exec(ctx,
-		`INSERT INTO audit_log (user_id, action, ip) VALUES ($1, $2, $3)`,
-		userID, action, httpx.ClientIP(r),
-	)
-	if err != nil {
-		log.Printf("audit log write failed (%s): %v", action, err)
-	}
+	audit.Record(ctx, h.Pool, userID, action, r)
 }
 
 func (h *Handler) internalError(w http.ResponseWriter, what string, err error) {

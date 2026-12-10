@@ -18,6 +18,7 @@ import (
 	"paysplit/internal/db"
 	"paysplit/internal/email"
 	"paysplit/internal/httpx"
+	"paysplit/internal/profile"
 )
 
 func main() {
@@ -54,6 +55,8 @@ func main() {
 		SecureCookies: strings.HasPrefix(cfg.AppURL, "https://"),
 	}
 
+	profileHandler := &profile.Handler{Pool: pool}
+
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	if cfg.TrustedProxyHops > 0 {
@@ -89,6 +92,7 @@ func main() {
 		api.Group(func(p chi.Router) {
 			p.Use(authHandler.RequireUser)
 			p.Get("/me", authHandler.Me)
+			p.Put("/me/profile", profileHandler.Update)
 		})
 	})
 

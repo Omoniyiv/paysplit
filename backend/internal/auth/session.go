@@ -25,12 +25,14 @@ var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("timing-equaliser-not-a-re
 
 // User is what the checkpoint writes on the slip for later jobs.
 type User struct {
-	ID        string `json:"id"`
-	FirstName string `json:"first_name"`
-	LastName  string `json:"last_name"`
-	Email     string `json:"email"`
-	KYCStatus string `json:"kyc_status"`
-	Role      string `json:"role"`
+	ID        string  `json:"id"`
+	FirstName string  `json:"first_name"`
+	LastName  string  `json:"last_name"`
+	Email     string  `json:"email"`
+	Country   *string `json:"country"`
+	Phone     *string `json:"phone"`
+	KYCStatus string  `json:"kyc_status"`
+	Role      string  `json:"role"`
 }
 
 type ctxKey struct{}
@@ -159,12 +161,12 @@ func (h *Handler) RequireUser(next http.Handler) http.Handler {
 
 		var u User
 		err = h.Pool.QueryRow(r.Context(),
-			`SELECT u.id, u.first_name, u.last_name, u.email, u.kyc_status, u.role
+			`SELECT u.id, u.first_name, u.last_name, u.email, u.country, u.phone, u.kyc_status, u.role
 			   FROM sessions s
 			   JOIN users u ON u.id = s.user_id
 			  WHERE s.token_hash = $1 AND s.expires_at > now()`,
 			hashToken(c.Value),
-		).Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.KYCStatus, &u.Role)
+		).Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Country, &u.Phone, &u.KYCStatus, &u.Role)
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeUnauthenticated(w)
 			return
