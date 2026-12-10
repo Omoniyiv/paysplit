@@ -5,17 +5,21 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/httprate"
 	"github.com/joho/godotenv"
 
+	"paysplit/internal/auth"
 	"paysplit/internal/config"
 	"paysplit/internal/db"
+	"paysplit/internal/email"
 )
 
 func main() {
-	_ = godotenv.Load() // reads .env on your computer; on Render there is no .env, and that's fine
+	_ = godotenv.Load()
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -34,8 +38,18 @@ func main() {
 	}
 	log.Println("database connected and migrations applied")
 
+	var mailer email.Sender = email.LogSender{}
+	if cfg.BrevoAPIKey != "" {
+		mailer = email.NewBrevo(cfg.BrevoAPIKey, cfg.EmailFrom, cfg.EmailFromName)
+	} else {
+		log.Println("BREVO_API_KEY not set: emails will be printed in this terminal")
+	}
+
+	authHandler := &auth.Handler{Pool: pool, Mailer: mailer, AppURL: cfg.AppURL}
+
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
+	router.Use(middleware.RealIP)
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
 
@@ -47,6 +61,14 @@ func main() {
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	})
+
+	router.Route("/api", func(api chi.Router) {
+		api.Route("/auth", func(a chi.Router) {
+			a.Use(httprate.LimitByIP(10, time.Minute))
+			a.Post("/register", authHandler.Register)
+			a.Post("/verify-email", authHandler.VerifyEmail)
+		})
 	})
 
 	log.Println("PaySplit API listening on port " + cfg.Port)
