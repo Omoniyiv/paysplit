@@ -3,15 +3,17 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 )
 
 type Config struct {
-	Port          string
-	DatabaseURL   string
-	AppURL        string
-	BrevoAPIKey   string
-	EmailFrom     string
-	EmailFromName string
+	Port             string
+	DatabaseURL      string
+	AppURL           string
+	BrevoAPIKey      string
+	EmailFrom        string
+	EmailFromName    string
+	TrustedProxyHops int
 }
 
 func Load() (Config, error) {
@@ -29,6 +31,15 @@ func Load() (Config, error) {
 	if cfg.BrevoAPIKey != "" && cfg.EmailFrom == "" {
 		return cfg, fmt.Errorf("EMAIL_FROM must be set when BREVO_API_KEY is set")
 	}
+
+	if v := os.Getenv("TRUSTED_PROXY_HOPS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return cfg, fmt.Errorf("TRUSTED_PROXY_HOPS must be a whole number, 0 or more")
+		}
+		cfg.TrustedProxyHops = n
+	}
+
 	return cfg, nil
 }
 

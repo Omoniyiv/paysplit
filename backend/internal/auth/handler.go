@@ -22,9 +22,10 @@ import (
 )
 
 type Handler struct {
-	Pool   *pgxpool.Pool
-	Mailer email.Sender
-	AppURL string
+	Pool          *pgxpool.Pool
+	Mailer        email.Sender
+	AppURL        string
+	SecureCookies bool
 }
 
 // ---------- Register ----------
@@ -231,7 +232,7 @@ func (h *Handler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) audit(ctx context.Context, userID *string, action string, r *http.Request) {
 	_, err := h.Pool.Exec(ctx,
 		`INSERT INTO audit_log (user_id, action, ip) VALUES ($1, $2, $3)`,
-		userID, action, r.RemoteAddr,
+		userID, action, httpx.ClientIP(r),
 	)
 	if err != nil {
 		log.Printf("audit log write failed (%s): %v", action, err)
@@ -242,4 +243,40 @@ func (h *Handler) internalError(w http.ResponseWriter, what string, err error) {
 	log.Printf("%s: %v", what, err)
 	httpx.WriteError(w, http.StatusInternalServerError, "internal_error",
 		"Something went wrong on our side. Please try again.")
+}
+
+
+// ---------- Resend verification ----------
+
+type resendRequest struct {
+	Email string `json:"email"`
+}
+
+func (h *Handler) ResendVerification(w http.ResponseWriter, r *http.Request) {
+	var req resendRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Request body is not valid JSON.")
+		return
+	}
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+
+	ctx := r.Context()
+	var userID, firstName string
+	err := h.Pool.QueryRow(ctx,
+		`SELECT id, first_name FROM users WHERE email = $1 AND email_verified_at IS NULL`,
+		req.Email,
+	).Scan(&userID, &firstName)
+
+	if err == nil {
+		if err := h.sendVerification(ctx, userID, req.Email, firstName); err != nil {
+			log.Printf("resend verification failed for user %s: %v", userID, err)
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		h.internalError(w, "load user for resend", err)
+		return
+	}
+	// Same answer whether or not the account exists or is already verified.
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{
+		"message": "If that account needs verification, we've sent a new link.",
+	})
 }

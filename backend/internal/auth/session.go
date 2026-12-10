@@ -1,0 +1,191 @@
+
+
+package auth
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
+
+	"paysplit/internal/httpx"
+)
+
+const (
+	sessionCookie   = "ps_session"
+	sessionDuration = 7 * 24 * time.Hour
+)
+
+// A real bcrypt hash used only to keep login timing equal when the email doesn't exist.
+var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("timing-equaliser-not-a-real-password"), 12)
+
+// User is what the checkpoint writes on the slip for later jobs.
+type User struct {
+	ID        string `json:"id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+	Email     string `json:"email"`
+	KYCStatus string `json:"kyc_status"`
+	Role      string `json:"role"`
+}
+
+type ctxKey struct{}
+
+// UserFrom reads the slip. Every protected job uses this to know who is asking.
+func UserFrom(ctx context.Context) (User, bool) {
+	u, ok := ctx.Value(ctxKey{}).(User)
+	return u, ok
+}
+
+// ---------- Login ----------
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	var req loginRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Request body is not valid JSON.")
+		return
+	}
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if req.Email == "" || req.Password == "" {
+		httpx.WriteValidation(w, map[string]string{"email": "Email and password are required."})
+		return
+	}
+
+	ctx := r.Context()
+	var (
+		userID, passwordHash string
+		verifiedAt           *time.Time
+	)
+	err := h.Pool.QueryRow(ctx,
+		`SELECT id, password_hash, email_verified_at FROM users WHERE email = $1`,
+		req.Email,
+	).Scan(&userID, &passwordHash, &verifiedAt)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		bcrypt.CompareHashAndPassword(dummyHash, []byte(req.Password)) // same slowness as a real check
+		writeBadCredentials(w)
+		return
+	}
+	if err != nil {
+		h.internalError(w, "load user for login", err)
+		return
+	}
+
+	if bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(req.Password)) != nil {
+		h.audit(ctx, &userID, "login.failed", r)
+		writeBadCredentials(w)
+		return
+	}
+
+	if verifiedAt == nil {
+		httpx.WriteError(w, http.StatusForbidden, "email_not_verified",
+			"Please verify your email before signing in. Check your inbox or request a new link.")
+		return
+	}
+
+	plain, hash, err := newToken()
+	if err != nil {
+		h.internalError(w, "create session token", err)
+		return
+	}
+	_, err = h.Pool.Exec(ctx,
+		`INSERT INTO sessions (token_hash, user_id, expires_at, user_agent, ip)
+		 VALUES ($1, $2, $3, $4, $5)`,
+		hash, userID, time.Now().Add(sessionDuration), r.UserAgent(), httpx.ClientIP(r),
+	)
+	if err != nil {
+		h.internalError(w, "store session", err)
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    plain,
+		Path:     "/",
+		MaxAge:   int(sessionDuration.Seconds()),
+		HttpOnly: true,
+		Secure:   h.SecureCookies,
+		SameSite: http.SameSiteLaxMode,
+	})
+	h.audit(ctx, &userID, "login.success", r)
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"message": "Signed in."})
+}
+
+func writeBadCredentials(w http.ResponseWriter) {
+	httpx.WriteError(w, http.StatusUnauthorized, "invalid_credentials", "Email or password is incorrect.")
+}
+
+// ---------- Logout ----------
+
+func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+		_, err := h.Pool.Exec(r.Context(),
+			`DELETE FROM sessions WHERE token_hash = $1`, hashToken(c.Value))
+		if err != nil {
+			h.internalError(w, "delete session", err)
+			return
+		}
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   h.SecureCookies,
+		SameSite: http.SameSiteLaxMode,
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ---------- The checkpoint ----------
+
+func (h *Handler) RequireUser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(sessionCookie)
+		if err != nil || c.Value == "" {
+			writeUnauthenticated(w)
+			return
+		}
+
+		var u User
+		err = h.Pool.QueryRow(r.Context(),
+			`SELECT u.id, u.first_name, u.last_name, u.email, u.kyc_status, u.role
+			   FROM sessions s
+			   JOIN users u ON u.id = s.user_id
+			  WHERE s.token_hash = $1 AND s.expires_at > now()`,
+			hashToken(c.Value),
+		).Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.KYCStatus, &u.Role)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeUnauthenticated(w)
+			return
+		}
+		if err != nil {
+			h.internalError(w, "load session", err)
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), ctxKey{}, u)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func writeUnauthenticated(w http.ResponseWriter) {
+	httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "Please sign in to continue.")
+}
+
+// ---------- Me ----------
+
+func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
+	u, _ := UserFrom(r.Context())
+	httpx.WriteJSON(w, http.StatusOK, u)
+}
