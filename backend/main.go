@@ -28,6 +28,7 @@ import (
 	"paysplit/internal/webhooks"
 	"paysplit/internal/destinations"
 	"paysplit/internal/rules"
+	"paysplit/internal/split"
 )
 
 func main() {
@@ -95,9 +96,14 @@ func main() {
 	salaryHandler := &salary.Handler{Pool: pool, Payments: payProvider, Location: loc}
 
 	salaryReceiver := &salary.Receiver{Pool: pool, Mailer: mailer}
+
+	splitEngine := &split.Engine{Pool: pool, Mailer: mailer}
+	splitEngine.StartSweeper(context.Background(), time.Minute)
+
 	webhookHandler := &webhooks.Handler{
 		Provider:       payProvider,
 		Salary:         salaryReceiver,
+		Splitter:       splitEngine,
 		AllowSimulated: cfg.AllowSimulatedPayins,
 	}
 	if cfg.AllowSimulatedPayins {
@@ -171,7 +177,7 @@ func main() {
 				br.Put("/{id}", destHandler.UpdateBeneficiary)
 				br.Delete("/{id}", destHandler.DeleteBeneficiary)
 			})
-			
+
 			p.Route("/rules", func(rr chi.Router) {
 				rr.Get("/", rulesHandler.List)
 				rr.Post("/", rulesHandler.Create)

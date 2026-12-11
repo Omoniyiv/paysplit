@@ -11,11 +11,13 @@ import (
 	"paysplit/internal/httpx"
 	"paysplit/internal/payments"
 	"paysplit/internal/salary"
+	"paysplit/internal/split"
 )
 
 type Handler struct {
 	Provider       payments.Provider
 	Salary         *salary.Receiver
+	Splitter	   *split.Engine
 	AllowSimulated bool // only for development, when the provider's simulator is unreachable
 }
 
@@ -91,6 +93,10 @@ func (h *Handler) Collection(w http.ResponseWriter, r *http.Request) {
 		log.Printf("salary recorded: payment=%s ref=%s amount_kobo=%d simulated=%v",
 			res.PaymentID, evt.ProviderReference, evt.AmountKobo, simulated)
 		audit.Record(ctx, h.Salary.Pool, &res.UserID, "salary.received", r)
+
+		if h.Splitter != nil {
+			h.Splitter.Trigger(res.PaymentID)
+		}
 	}
 	w.WriteHeader(http.StatusOK)
 }
