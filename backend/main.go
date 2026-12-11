@@ -26,6 +26,7 @@ import (
 	"paysplit/internal/profile"
 	"paysplit/internal/kyc"
 	"paysplit/internal/webhooks"
+	"paysplit/internal/destinations"
 )
 
 func main() {
@@ -102,6 +103,8 @@ func main() {
 		log.Println("WARNING: simulated pay-ins are allowed (development only)")
 	}
 
+	destHandler := &destinations.Handler{Pool: pool}
+
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	if cfg.TrustedProxyHops > 0 {
@@ -146,6 +149,24 @@ func main() {
 			p.Get("/salary-account", salaryHandler.Get)
 			p.Put("/me/salary-day", salaryHandler.SetSalaryDay)
 			p.With(auth.RequireKYCApproved).Post("/salary-account", salaryHandler.Provision)
+
+			p.Get("/banks", destHandler.ListBanks)
+
+			p.Route("/wallets", func(wr chi.Router) {
+				wr.Get("/", destHandler.ListWallets)
+				wr.Post("/", destHandler.CreateWallet)
+				wr.Get("/{id}", destHandler.GetWallet)
+				wr.Put("/{id}", destHandler.UpdateWallet)
+				wr.Delete("/{id}", destHandler.DeleteWallet)
+			})
+
+			p.Route("/beneficiaries", func(br chi.Router) {
+				br.Get("/", destHandler.ListBeneficiaries)
+				br.Post("/", destHandler.CreateBeneficiary)
+				br.Get("/{id}", destHandler.GetBeneficiary)
+				br.Put("/{id}", destHandler.UpdateBeneficiary)
+				br.Delete("/{id}", destHandler.DeleteBeneficiary)
+			})
 		})
 	})
 
