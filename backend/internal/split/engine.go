@@ -107,6 +107,9 @@ func lockUser(ctx context.Context, tx pgx.Tx, userID string) (runInput, error) {
 		  WHERE u.id = $1
 		  FOR UPDATE OF u`, userID,
 	).Scan(&in.kycStatus, &in.salaryLedgerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return in, ErrNoSalaryAccount
+	}
 	if err != nil {
 		return in, fmt.Errorf("lock user: %w", err)
 	}
@@ -249,8 +252,8 @@ func recordLine(ctx context.Context, tx pgx.Tx, in runInput, execID, payoutsID s
 }
 
 // loadActiveRules reads the user's active rules whose destination still exists.
-func loadActiveRules(ctx context.Context, tx pgx.Tx, userID string) ([]Rule, error) {
-	rows, err := tx.Query(ctx,
+func loadActiveRules(ctx context.Context, q queryer, userID string) ([]Rule, error) {
+	rows, err := q.Query(ctx,
 		`SELECT r.id, r.name, r.priority, r.created_at, r.method,
 		        COALESCE(r.amount_kobo, 0), COALESCE(r.percentage_bps, 0),
 		        CASE WHEN r.wallet_id IS NOT NULL THEN 'wallet' ELSE 'beneficiary' END,

@@ -100,6 +100,8 @@ func main() {
 	splitEngine := &split.Engine{Pool: pool, Mailer: mailer}
 	splitEngine.StartSweeper(context.Background(), time.Minute)
 
+	splitHandler := &split.Handler{Engine: splitEngine}
+
 	webhookHandler := &webhooks.Handler{
 		Provider:       payProvider,
 		Salary:         salaryReceiver,
@@ -186,6 +188,13 @@ func main() {
 				rr.Delete("/{id}", rulesHandler.Delete)
 				rr.With(auth.RequireKYCApproved).Post("/{id}/activate", rulesHandler.Activate)
 				rr.Post("/{id}/pause", rulesHandler.Pause)
+			})
+
+			p.Route("/splits", func(sr chi.Router) {
+				sr.Get("/", splitHandler.List)
+				sr.Get("/preview", splitHandler.Preview)
+				sr.With(auth.RequireKYCApproved).Post("/run", splitHandler.Run)
+				sr.Get("/{id}", splitHandler.Get)
 			})
 		})
 	})
