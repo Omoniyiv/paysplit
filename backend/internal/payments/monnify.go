@@ -17,13 +17,14 @@ import (
 )
 
 type Monnify struct {
-	baseURL      string
-	apiKey       string
-	secretKey    string
-	contractCode string
-	client       *http.Client
+	baseURL             string
+	apiKey              string
+	secretKey           string
+	contractCode        string
+	WalletAccountNumber string // the Monnify wallet that transfers are paid from
+	client              *http.Client
 
-	mu          sync.Mutex // one messenger at a time goes to fetch a new day pass
+	mu          sync.Mutex
 	token       string
 	tokenExpiry time.Time
 }
@@ -191,7 +192,7 @@ func (m *Monnify) send(req *http.Request, out any) error {
 		return fmt.Errorf("%w: %s returned %d", ErrProviderUnavailable, req.URL.Path, resp.StatusCode)
 	}
 	if resp.StatusCode >= 300 || !envelope.RequestSuccessful {
-		return &ProviderError{Status: resp.StatusCode, Message: envelope.ResponseMessage}
+		return &ProviderError{Status: resp.StatusCode, Code: envelope.ResponseCode, Message: envelope.ResponseMessage}
 	}
 	if out != nil && len(envelope.ResponseBody) > 0 {
 		if err := json.Unmarshal(envelope.ResponseBody, out); err != nil {

@@ -40,6 +40,11 @@ type Provider interface {
 	CreateCollectionAccount(ctx context.Context, req CollectionAccountRequest) (CollectionAccount, error)
 	ParseWebhook(headers http.Header, body []byte) (Event, error)
 	VerifyPayIn(ctx context.Context, providerReference string) (PayInStatus, error)
+
+	ResolveAccount(ctx context.Context, bankCode, accountNumber string) (string, error)
+	SendTransfer(ctx context.Context, req TransferRequest) (TransferResult, error)
+	TransferStatus(ctx context.Context, reference string) (TransferResult, error)
+	AuthorizeTransfer(ctx context.Context, reference, otp string) (TransferResult, error)
 }
 
 // ErrProviderUnavailable: no answer (network, outage, rate limit). Safe to try again later.
@@ -48,6 +53,7 @@ var ErrProviderUnavailable = errors.New("payments: provider unavailable")
 // ProviderError: a clear "no" from the provider, with its reason.
 type ProviderError struct {
 	Status  int
+	Code	string
 	Message string
 }
 
@@ -84,5 +90,42 @@ var ErrInvalidSignature = errors.New("payments: webhook signature is invalid")
 type PayInStatus struct {
 	Paid       bool
 	AmountKobo int64
+}
+
+
+// ---------- Transfers (money out) ----------
+
+type TransferRequest struct {
+	Reference     string // ours; the same transfer always uses the same reference
+	AmountKobo    int64
+	Narration     string
+	BankCode      string
+	AccountNumber string
+	AccountName   string
+}
+
+type TransferState string
+
+const (
+	TransferSuccess      TransferState = "success"
+	TransferPending      TransferState = "pending"
+	TransferAwaitingAuth TransferState = "awaiting_authorization"
+	TransferFailed       TransferState = "failed"
+	TransferNotFound     TransferState = "not_found" // the provider has never seen this reference
+)
+
+type TransferResult struct {
+	State             TransferState
+	ProviderReference string
+	FeeKobo           int64
+	Message           string
+}
+
+// ErrDuplicateReference: the provider already has a transfer with this reference. Check its status; never resend.
+var ErrDuplicateReference = errors.New("payments: transfer reference already used")
+
+// KoboToNaira writes kobo as a naira decimal for providers that use naira: 10050 becomes "100.50".
+func KoboToNaira(kobo int64) string {
+	return fmt.Sprintf("%d.%02d", kobo/100, kobo%100)
 }
 

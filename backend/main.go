@@ -89,10 +89,13 @@ func main() {
 
 	var payProvider payments.Provider
 	if cfg.MonnifyAPIKey != "" && cfg.MonnifySecretKey != "" && cfg.MonnifyContractCode != "" {
-		payProvider = payments.NewMonnify(cfg.MonnifyBaseURL, cfg.MonnifyAPIKey, cfg.MonnifySecretKey, cfg.MonnifyContractCode)
+		mon := payments.NewMonnify(cfg.MonnifyBaseURL, cfg.MonnifyAPIKey, cfg.MonnifySecretKey, cfg.MonnifyContractCode)
+		mon.WalletAccountNumber = cfg.MonnifyWalletAccountNumber
+		payProvider = mon
 	} else {
-		log.Println("Monnify keys not set: salary accounts are unavailable")
+		log.Println("Monnify keys not set: salary accounts and transfers are unavailable")
 	}
+
 	salaryHandler := &salary.Handler{Pool: pool, Payments: payProvider, Location: loc}
 
 	salaryReceiver := &salary.Receiver{Pool: pool, Mailer: mailer}
