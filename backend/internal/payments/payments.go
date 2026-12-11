@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 )
 
 // CollectionAccountRequest asks a provider to open a salary account.
@@ -37,6 +38,7 @@ type CollectionAccount struct {
 type Provider interface {
 	Name() string
 	CreateCollectionAccount(ctx context.Context, req CollectionAccountRequest) (CollectionAccount, error)
+	ParseWebhook(headers http.Header, body []byte) (Event, error)
 }
 
 // ErrProviderUnavailable: no answer (network, outage, rate limit). Safe to try again later.
@@ -51,3 +53,26 @@ type ProviderError struct {
 func (e *ProviderError) Error() string {
 	return fmt.Sprintf("payments: provider refused (%d): %s", e.Status, e.Message)
 }
+
+
+// EventKind says what a provider's webhook means in PaySplit's terms.
+type EventKind string
+
+const (
+	EventPayInSucceeded EventKind = "payin.succeeded"
+	EventIgnored        EventKind = "ignored" // a real, signed event we don't act on
+)
+
+// Event is one webhook, translated into PaySplit's own words.
+type Event struct {
+	Kind              EventKind
+	ProviderReference string // the provider's unique id for this payment
+	AccountReference  string // our label for the collection account (the user's id)
+	AccountNumber     string
+	AmountKobo        int64 // what the payer sent
+	SettledKobo       int64 // what reached us after the provider's fee
+	Currency          string
+}
+
+// ErrInvalidSignature means the webhook did not come from the provider. Never act on it.
+var ErrInvalidSignature = errors.New("payments: webhook signature is invalid")

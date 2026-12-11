@@ -25,6 +25,7 @@ import (
 	"paysplit/internal/httpx"
 	"paysplit/internal/profile"
 	"paysplit/internal/kyc"
+	"paysplit/internal/webhooks"
 )
 
 func main() {
@@ -91,6 +92,8 @@ func main() {
 	}
 	salaryHandler := &salary.Handler{Pool: pool, Payments: payProvider, Location: loc}
 
+	webhookHandler := &webhooks.Handler{Provider: payProvider}
+
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	if cfg.TrustedProxyHops > 0 {
@@ -112,6 +115,9 @@ func main() {
 	})
 
 	router.Route("/api", func(api chi.Router) {
+
+		api.Post("/webhooks/monnify", webhookHandler.Collection)
+
 		// Public roads, with a knock-counter
 		api.Route("/auth", func(a chi.Router) {
 			a.Use(httprate.LimitBy(10, time.Minute, httpx.ClientIPKey))
@@ -125,8 +131,6 @@ func main() {
 		// Private roads: everything in here passes the wristband checkpoint
 		api.Group(func(p chi.Router) {
 			p.Use(authHandler.RequireUser)
-			p.Get("/me", authHandler.Me)
-			p.Put("/me/profile", profileHandler.Update)
 			p.Get("/me", authHandler.Me)
 			p.Put("/me/profile", profileHandler.Update)
 			p.Get("/kyc", kycHandler.Status)
