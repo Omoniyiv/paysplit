@@ -23,6 +23,7 @@ type Config struct {
 	MonnifySecretKey    string
 	MonnifyContractCode string
 	AppTimezone         string
+	AllowSimulatedPayins bool
 }
 
 func Load() (Config, error) {
@@ -41,6 +42,7 @@ func Load() (Config, error) {
 		MonnifySecretKey:    os.Getenv("MONNIFY_SECRET_KEY"),
 		MonnifyContractCode: os.Getenv("MONNIFY_CONTRACT_CODE"),
 		AppTimezone:         getEnv("APP_TIMEZONE", "UTC"),
+		AllowSimulatedPayins: os.Getenv("ALLOW_SIMULATED_PAYINS") == "true",
 	}
 	if cfg.DatabaseURL == "" {
 		return cfg, fmt.Errorf("DATABASE_URL is not set")

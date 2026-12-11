@@ -200,3 +200,20 @@ func (m *Monnify) send(req *http.Request, out any) error {
 	}
 	return nil
 }
+
+// VerifyPayIn asks Monnify directly whether a payment happened, rather than trusting the letter alone.
+func (m *Monnify) VerifyPayIn(ctx context.Context, providerReference string) (PayInStatus, error) {
+	var out struct {
+		PaymentStatus string      `json:"paymentStatus"`
+		AmountPaid    json.Number `json:"amountPaid"`
+	}
+	path := "/api/v2/transactions/" + url.PathEscape(providerReference)
+	if err := m.call(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return PayInStatus{}, fmt.Errorf("verify pay-in: %w", err)
+	}
+	amount, err := NairaToKobo(out.AmountPaid.String())
+	if err != nil {
+		return PayInStatus{}, fmt.Errorf("%w: verify pay-in: bad amount: %v", ErrProviderUnavailable, err)
+	}
+	return PayInStatus{Paid: out.PaymentStatus == "PAID", AmountKobo: amount}, nil
+}

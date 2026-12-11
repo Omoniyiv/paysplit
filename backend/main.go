@@ -92,7 +92,15 @@ func main() {
 	}
 	salaryHandler := &salary.Handler{Pool: pool, Payments: payProvider, Location: loc}
 
-	webhookHandler := &webhooks.Handler{Provider: payProvider}
+	salaryReceiver := &salary.Receiver{Pool: pool, Mailer: mailer}
+	webhookHandler := &webhooks.Handler{
+		Provider:       payProvider,
+		Salary:         salaryReceiver,
+		AllowSimulated: cfg.AllowSimulatedPayins,
+	}
+	if cfg.AllowSimulatedPayins {
+		log.Println("WARNING: simulated pay-ins are allowed (development only)")
+	}
 
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)

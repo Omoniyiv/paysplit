@@ -39,6 +39,7 @@ type Provider interface {
 	Name() string
 	CreateCollectionAccount(ctx context.Context, req CollectionAccountRequest) (CollectionAccount, error)
 	ParseWebhook(headers http.Header, body []byte) (Event, error)
+	VerifyPayIn(ctx context.Context, providerReference string) (PayInStatus, error)
 }
 
 // ErrProviderUnavailable: no answer (network, outage, rate limit). Safe to try again later.
@@ -76,3 +77,12 @@ type Event struct {
 
 // ErrInvalidSignature means the webhook did not come from the provider. Never act on it.
 var ErrInvalidSignature = errors.New("payments: webhook signature is invalid")
+
+
+
+// PayInStatus is the provider's own record of a payment: the source of truth.
+type PayInStatus struct {
+	Paid       bool
+	AmountKobo int64
+}
+
