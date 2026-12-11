@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -17,6 +18,11 @@ type Config struct {
 	DojahBaseURL   string
 	DojahAppID     string
 	DojahSecretKey string
+	MonnifyBaseURL      string
+	MonnifyAPIKey       string
+	MonnifySecretKey    string
+	MonnifyContractCode string
+	AppTimezone         string
 }
 
 func Load() (Config, error) {
@@ -30,6 +36,11 @@ func Load() (Config, error) {
 		DojahBaseURL:   getEnv("DOJAH_BASE_URL", "https://sandbox.dojah.io"),
 		DojahAppID:     os.Getenv("DOJAH_APP_ID"),
 		DojahSecretKey: os.Getenv("DOJAH_SECRET_KEY"),
+		MonnifyBaseURL:      getEnv("MONNIFY_BASE_URL", "https://api.monnify.com"),
+		MonnifyAPIKey:       os.Getenv("MONNIFY_API_KEY"),
+		MonnifySecretKey:    os.Getenv("MONNIFY_SECRET_KEY"),
+		MonnifyContractCode: os.Getenv("MONNIFY_CONTRACT_CODE"),
+		AppTimezone:         getEnv("APP_TIMEZONE", "UTC"),
 	}
 	if cfg.DatabaseURL == "" {
 		return cfg, fmt.Errorf("DATABASE_URL is not set")
@@ -44,6 +55,10 @@ func Load() (Config, error) {
 			return cfg, fmt.Errorf("TRUSTED_PROXY_HOPS must be a whole number, 0 or more")
 		}
 		cfg.TrustedProxyHops = n
+	}
+
+	if !strings.Contains(cfg.MonnifyBaseURL, "sandbox") {
+		return cfg, fmt.Errorf("MONNIFY_BASE_URL must be a sandbox address: this project must never move real money")
 	}
 
 	return cfg, nil

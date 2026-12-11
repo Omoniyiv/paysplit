@@ -13,6 +13,11 @@ import (
 	"github.com/go-chi/httprate"
 	"github.com/joho/godotenv"
 
+
+	_ "time/tzdata"
+
+	"paysplit/internal/payments"
+	"paysplit/internal/salary"
 	"paysplit/internal/auth"
 	"paysplit/internal/config"
 	"paysplit/internal/db"
@@ -64,7 +69,7 @@ func main() {
 	} else {
 		log.Println("Dojah keys not set: identity verification is unavailable")
 	}
-	
+
 	kycHandler := &kyc.Handler{Pool: pool, Router: kyc.NewRouter(providers), Mailer: mailer}
 
 	// Count KYC attempts per user, not per address: each real check costs money in live mode.
@@ -72,6 +77,19 @@ func main() {
 		u, _ := auth.UserFrom(r.Context())
 		return "kyc:" + u.ID, nil
 	}
+
+	loc, err := time.LoadLocation(cfg.AppTimezone)
+	if err != nil {
+		log.Fatal("invalid APP_TIMEZONE: ", err)
+	}
+
+	var payProvider payments.Provider
+	if cfg.MonnifyAPIKey != "" && cfg.MonnifySecretKey != "" && cfg.MonnifyContractCode != "" {
+		payProvider = payments.NewMonnify(cfg.MonnifyBaseURL, cfg.MonnifyAPIKey, cfg.MonnifySecretKey, cfg.MonnifyContractCode)
+	} else {
+		log.Println("Monnify keys not set: salary accounts are unavailable")
+	}
+	salaryHandler := &salary.Handler{Pool: pool, Payments: payProvider, Location: loc}
 
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
@@ -113,6 +131,9 @@ func main() {
 			p.Put("/me/profile", profileHandler.Update)
 			p.Get("/kyc", kycHandler.Status)
 			p.With(httprate.LimitBy(5, 10*time.Minute, kycAttemptKey)).Post("/kyc", kycHandler.Submit)
+			p.Get("/salary-account", salaryHandler.Get)
+			p.Put("/me/salary-day", salaryHandler.SetSalaryDay)
+			p.With(auth.RequireKYCApproved).Post("/salary-account", salaryHandler.Provision)
 		})
 	})
 
