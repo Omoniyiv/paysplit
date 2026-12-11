@@ -233,13 +233,25 @@ func (h *Handler) DeleteBeneficiary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tag, err := h.Pool.Exec(ctx,
-		`UPDATE beneficiaries SET archived_at = now() WHERE id = $1 AND user_id = $2 AND archived_at IS NULL`,
+		`UPDATE beneficiaries SET archived_at = now()
+		  WHERE id = $1 AND user_id = $2 AND archived_at IS NULL
+		    AND NOT EXISTS (SELECT 1 FROM split_rules WHERE beneficiary_id = $1 AND archived_at IS NULL)`,
 		id, user.ID)
 	if err != nil {
 		internalError(w, "archive beneficiary", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
+		var hasRule bool
+		_ = h.Pool.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM split_rules r JOIN beneficiaries b ON b.id = r.beneficiary_id
+			                 WHERE r.beneficiary_id = $1 AND b.user_id = $2 AND r.archived_at IS NULL)`,
+			id, user.ID).Scan(&hasRule)
+		if hasRule {
+			httpx.WriteError(w, http.StatusConflict, "has_split_rule",
+				"Delete this beneficiary's split rule before removing the beneficiary.")
+			return
+		}
 		notFound(w)
 		return
 	}

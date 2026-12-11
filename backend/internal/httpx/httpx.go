@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 )
 
 func WriteJSON(w http.ResponseWriter, status int, data any) {
@@ -49,3 +50,8 @@ func DecodeJSONLimit(w http.ResponseWriter, r *http.Request, dst any, maxBytes i
 	}
 	return nil
 }
+
+var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// IsUUID reports whether s looks like a database id.
+func IsUUID(s string) bool { return uuidPattern.MatchString(s) }

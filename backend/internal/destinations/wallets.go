@@ -235,6 +235,19 @@ func (h *Handler) DeleteWallet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var hasRule bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM split_rules WHERE wallet_id = $1 AND archived_at IS NULL)`,
+		id).Scan(&hasRule); err != nil {
+		internalError(w, "check wallet rule", err)
+		return
+	}
+	if hasRule {
+		httpx.WriteError(w, http.StatusConflict, "has_split_rule",
+			"Delete this wallet's split rule before removing the wallet.")
+		return
+	}
+
 	balance, err := ledger.Balance(ctx, tx, ledgerID)
 	if err != nil {
 		internalError(w, "wallet balance", err)

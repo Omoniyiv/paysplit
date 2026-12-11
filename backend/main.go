@@ -27,6 +27,7 @@ import (
 	"paysplit/internal/kyc"
 	"paysplit/internal/webhooks"
 	"paysplit/internal/destinations"
+	"paysplit/internal/rules"
 )
 
 func main() {
@@ -104,6 +105,9 @@ func main() {
 	}
 
 	destHandler := &destinations.Handler{Pool: pool}
+	rulesHandler := &rules.Handler{Pool: pool}
+
+
 
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
@@ -166,6 +170,16 @@ func main() {
 				br.Get("/{id}", destHandler.GetBeneficiary)
 				br.Put("/{id}", destHandler.UpdateBeneficiary)
 				br.Delete("/{id}", destHandler.DeleteBeneficiary)
+			})
+			
+			p.Route("/rules", func(rr chi.Router) {
+				rr.Get("/", rulesHandler.List)
+				rr.Post("/", rulesHandler.Create)
+				rr.Get("/{id}", rulesHandler.Get)
+				rr.Put("/{id}", rulesHandler.Update)
+				rr.Delete("/{id}", rulesHandler.Delete)
+				rr.With(auth.RequireKYCApproved).Post("/{id}/activate", rulesHandler.Activate)
+				rr.Post("/{id}/pause", rulesHandler.Pause)
 			})
 		})
 	})
