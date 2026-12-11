@@ -64,6 +64,7 @@ func main() {
 	} else {
 		log.Println("Dojah keys not set: identity verification is unavailable")
 	}
+	
 	kycHandler := &kyc.Handler{Pool: pool, Router: kyc.NewRouter(providers), Mailer: mailer}
 
 	// Count KYC attempts per user, not per address: each real check costs money in live mode.
