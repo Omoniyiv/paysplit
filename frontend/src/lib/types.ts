@@ -137,6 +137,7 @@ export type Rule = {
   priority: number
   status: 'draft' | 'active' | 'paused'
   created_at: string
+  allocated_this_month_kobo?: number
 }
 
 

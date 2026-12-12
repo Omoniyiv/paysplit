@@ -28,6 +28,8 @@ export function RuleForm({ rule, rules, wallets, beneficiaries, onClose }: Props
 
   const [name, setName] = useState(rule?.name ?? '')
   const [destination, setDestination] = useState(rule ? `${rule.destination_type}:${rule.destination_id}` : '')
+  // Figma: first choose "Move to Wallet" or "Send to Beneficiary", then pick which one.
+  const [destType, setDestType] = useState<'wallet' | 'beneficiary'>(rule?.destination_type ?? 'wallet')
   const [method, setMethod] = useState<'fixed' | 'percentage'>(rule?.method ?? 'percentage')
   const [value, setValue] = useState(
     rule ? (rule.method === 'fixed' ? koboToInput(rule.amount_kobo ?? 0) : bpsToInput(rule.percentage_bps ?? 0)) : '',
@@ -87,7 +89,7 @@ export function RuleForm({ rule, rules, wallets, beneficiaries, onClose }: Props
   }
 
   return (
-    <Modal title={rule ? 'Edit split rule' : 'New split rule'} onClose={onClose} busy={save.isPending}>
+    <Modal title={rule ? 'Edit Rule' : 'Add Rule'} onClose={onClose} busy={save.isPending}>
       <form noValidate onSubmit={submit} className="space-y-5">
         {error && Object.keys(error.fields).length === 0 && <Alert>{error.message}</Alert>}
 
@@ -99,29 +101,60 @@ export function RuleForm({ rule, rules, wallets, beneficiaries, onClose }: Props
         </Alert>
         )}
 
+        <fieldset disabled={Boolean(rule)}>
+          <legend className="mb-2 text-sm font-medium text-slate-700">Destination type</legend>
+          <div className="grid grid-cols-2 gap-3">
+            {(
+              [
+                ['wallet', 'Move to Wallet', 'Kept inside PaySplit'],
+                ['beneficiary', 'Send to Beneficiary', 'Bank transfer'],
+              ] as const
+            ).map(([value, label, sub]) => (
+              <label
+                key={value}
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${
+                  destType === value ? 'border-brand-500 bg-brand-50' : 'border-slate-300'
+                } ${rule ? 'cursor-not-allowed opacity-70' : ''}`}
+              >
+                <input
+                  type="radio"
+                  name="dest_type"
+                  checked={destType === value}
+                  onChange={() => {
+                    setDestType(value)
+                    setDestination('')
+                  }}
+                  className="mt-1 accent-brand-500"
+                />
+                <span>
+                  <span className="block font-medium">{label}</span>
+                  <span className="block text-xs text-slate-500">{sub}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
         <SelectField
-          label="Where should the money go?"
+          label={destType === 'wallet' ? 'Which wallet?' : 'Which beneficiary?'}
           value={destination}
           onChange={(e) => chooseDestination(e.target.value)}
           disabled={Boolean(rule)}
           error={fieldError('destination_id')}
           hint={rule ? 'To send money somewhere else, delete this rule and create a new one.' : undefined}
         >
-          <option value="">Choose a wallet or beneficiary</option>
-          <optgroup label="Wallets (kept in PaySplit)">
-            {wallets.map((w) => (
-              <option key={w.id} value={`wallet:${w.id}`} disabled={taken.has(w.id)}>
-                {w.name}{taken.has(w.id) ? ' (has a rule)' : ''}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Beneficiaries (bank transfer)">
-            {beneficiaries.map((b) => (
-              <option key={b.id} value={`beneficiary:${b.id}`} disabled={taken.has(b.id)}>
-                {b.name} · {b.bank_name}{taken.has(b.id) ? ' (has a rule)' : ''}
-              </option>
-            ))}
-          </optgroup>
+          <option value="">{destType === 'wallet' ? 'Choose a wallet' : 'Choose a beneficiary'}</option>
+          {destType === 'wallet'
+            ? wallets.map((w) => (
+                <option key={w.id} value={`wallet:${w.id}`} disabled={taken.has(w.id)}>
+                  {w.name}{taken.has(w.id) ? ' (has a rule)' : ''}
+                </option>
+              ))
+            : beneficiaries.map((b) => (
+                <option key={b.id} value={`beneficiary:${b.id}`} disabled={taken.has(b.id)}>
+                  {b.name} · {b.bank_name}{taken.has(b.id) ? ' (has a rule)' : ''}
+                </option>
+              ))}
         </SelectField>
 
         <TextField label="Rule name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} error={fieldError('name')} />

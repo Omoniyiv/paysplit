@@ -325,6 +325,32 @@ Each step lists **what**, **why**, **files**, and **how it was tested**.
   initial state instead of inside the effect (the React rule against `setState` in effects). Lint is clean.
 - **Research:** "SQL UNION ALL", "CSV injection OWASP", "CSS @media print", "React Fast Refresh only export components".
 
+### R1 Split Rules to Figma
+- **What:**
+  - **Monthly Salary Baseline** header (your latest salary; you can type another amount) with
+    **Total Allocated** and **Spend Account Remainder**.
+  - A coloured **Allocation Progress** bar, one segment per active rule, with a legend that also shows
+    skipped rules and why.
+  - **All Salary Rules** table: priority, name and status, destination, method, date created,
+    **Allocated This Month**, and icon actions (pause/resume, edit, delete); search and All/Active/Paused/Draft filters.
+  - "Try a salary" is now the baseline itself (one place instead of two).
+- **Add Rule window:** Figma's **Destination type** first ("Move to Wallet" / "Send to Beneficiary"),
+  then a list of only that kind.
+- **Backend:** `GET /api/rules` now includes `allocated_this_month_kobo` for each rule, from **one**
+  grouped query (`GROUP BY rule_id`) instead of one query per rule (avoiding the "N+1 queries" problem).
+  The month starts at local midnight on the 1st (`APP_TIMEZONE`).
+  - Wallet moves count when `successful`; bank transfers count while `pending`. A failed transfer's
+    allocation is set back to 0 by the worker, so it drops out by itself.
+- **Not built from this Figma window (needs a decision):**
+  - **Qualifying-inflow condition** (every inflow / only inflows above a minimum / only from a named sender).
+  - **Execution mode** (as money comes in / a monthly target).
+
+  Both change **which money a rule applies to** inside the split engine, so they need engine changes, new
+  columns and tests. The sender condition also needs the payer's name from Monnify's webhook.
+- **Icon buttons and accessibility:** each icon has an `aria-label` that names the rule ("Pause Mama"),
+  so a screen reader doesn't just hear "button, button, button".
+- **Research:** "N+1 query problem", "SQL GROUP BY", "accessible icon buttons aria-label".
+
 ---
 
 ## 7. Decisions, trade-offs and known gaps
@@ -343,6 +369,7 @@ Each step lists **what**, **why**, **files**, and **how it was tested**.
   value (first and last digits), because the full number is never stored.
 - **Email sender.** Brevo with a Gmail sender works for testing; a custom domain is needed for good deliverability.
 - **Sign-up differs from Figma:** password and confirm-password were added (PRD FR-01).
+- **Split rule conditions and execution mode** from the Figma Add Rule window are not built (see R1).
 - **Admin login:** "Remember for 30 days" and "Forgot password" from Figma are not built (no fake controls).
 - **Not built yet (planned):** see the gap table in the conversation and the next steps below.
 

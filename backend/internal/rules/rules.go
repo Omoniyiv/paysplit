@@ -1,6 +1,3 @@
-
-
-
 package rules
 
 import (
@@ -24,7 +21,8 @@ import (
 )
 
 type Handler struct {
-	Pool *pgxpool.Pool
+	Pool     *pgxpool.Pool
+	Timezone string // months for "allocated this month" are counted in local time
 }
 
 type Rule struct {
@@ -40,6 +38,8 @@ type Rule struct {
 	Priority            int16     `json:"priority"`
 	Status              string    `json:"status"`
 	CreatedAt           time.Time `json:"created_at"`
+	// Only filled in by List: money this rule moved since the 1st of this month.
+	AllocatedThisMonth *int64 `json:"allocated_this_month_kobo,omitempty"`
 }
 
 // Every rule read goes through here: this user's rules only, with the destination's name.
@@ -152,7 +152,46 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		internalError(w, "list rules", err)
 		return
 	}
+
+	// One extra query for all rules at once: how much each rule moved this month.
+	// Wallet moves are "successful"; bank transfers count while "pending" and stay if they succeed
+	// (a failed transfer's allocation is set back to 0, so it drops out by itself).
+	totals := map[string]int64{}
+	trows, err := h.Pool.Query(r.Context(), `
+		SELECT a.rule_id::text, COALESCE(SUM(a.allocated_kobo), 0)::bigint
+		  FROM split_allocations a
+		  JOIN split_executions e ON e.id = a.execution_id
+		 WHERE e.user_id = $1
+		   AND a.status IN ('successful', 'pending')
+		   AND a.created_at >= (date_trunc('month', now() AT TIME ZONE $2) AT TIME ZONE $2)
+		 GROUP BY a.rule_id`, user.ID, h.tz())
+	if err != nil {
+		internalError(w, "rule month totals", err)
+		return
+	}
+	for trows.Next() {
+		var id string
+		var sum int64
+		if err := trows.Scan(&id, &sum); err != nil {
+			trows.Close()
+			internalError(w, "scan rule month totals", err)
+			return
+		}
+		totals[id] = sum
+	}
+	trows.Close()
+	for i := range list {
+		v := totals[list[i].ID]
+		list[i].AllocatedThisMonth = &v
+	}
 	httpx.WriteJSON(w, http.StatusOK, list)
+}
+
+func (h *Handler) tz() string {
+	if h.Timezone == "" {
+		return "UTC"
+	}
+	return h.Timezone
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {

@@ -139,7 +139,7 @@ func main() {
 	}
 
 	destHandler := &destinations.Handler{Pool: pool}
-	rulesHandler := &rules.Handler{Pool: pool}
+	rulesHandler := &rules.Handler{Pool: pool, Timezone: cfg.AppTimezone}
 
 
 
