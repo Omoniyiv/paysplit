@@ -12,6 +12,8 @@ import VerifyEmailPage from './pages/VerifyEmail'
 import AppHome from './pages/AppHome'
 import KycPage from './pages/KycPage'
 import WalletsPage from './pages/WalletsPage'
+import WalletDetailPage from './pages/WalletDetailPage'
+import BeneficiaryDetailPage from './pages/BeneficiaryDetailPage'
 import RulesPage from './pages/RulesPage'
 import TransactionsPage from './pages/TransactionsPage'
 import SplitDetailPage from './pages/SplitDetailPage'
@@ -39,6 +41,8 @@ export default function App() {
           <Route path="/app/transactions" element={<TransactionsPage />} />
           <Route path="/app/transactions/:id" element={<SplitDetailPage />} />
           <Route path="/app/wallets" element={<WalletsPage />} />
+          <Route path="/app/wallets/:id" element={<WalletDetailPage />} />
+          <Route path="/app/wallets/beneficiaries/:id" element={<BeneficiaryDetailPage />} />
           <Route path="/app/rules" element={<RulesPage />} />
         </Route>
       </Route>

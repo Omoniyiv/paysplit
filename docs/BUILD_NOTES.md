@@ -382,6 +382,36 @@ Each step lists **what**, **why**, **files**, and **how it was tested**.
   - Emptying a wallet this way also lets the user **remove** it (the remove check requires a zero balance).
 - **Research:** "React Router useSearchParams", "URL as state".
 
+### W2 Destinations: every Figma frame
+After getting access to all eight "My Wallet" frames, the rest was built:
+- **Wallet detail page** (`/app/wallets/:id`, Figma "Dec Trip Fund"):
+  - Available Balance, **Total Allocated** (all money split in), **Total Moved back** (all money moved out), Goal Progress Target;
+  - **Linked Rule** with **Reconfigure Rule** (opens the rule form) or **+ Create Rule** if none;
+  - **Edit Wallet**, **Move**, and Wallet Transaction History with **All / Allocated / Moved**.
+- **Beneficiary detail page** (`/app/wallets/beneficiaries/:id`, Figma "Funke Adebayo"):
+  - Total Allocated (sent or on its way; failed and refunded transfers don't count), Linked Rule;
+  - the full account number with copy, account name, bank, category, narration;
+  - Transfer History.
+- **Beneficiary tab as a table:** Recipient / Entity, Bank Name, Account Number, Category, **Next split** (the next
+  payday if its rule is active, otherwise why not), view/edit/delete, search, and **All / Active / Paused**
+  (the status of each beneficiary's rule).
+- **Create New Wallet window (Figma):** Wallet Name, Select Category, Budget Target Amount with
+  **No Targeted Amount**, and **Accent Color** (colour swatches; each is a real radio button for keyboards
+  and screen readers). The buttons are **Save** and **Create Rule**.
+  - **Create Rule** saves, then opens `/app/rules?new=wallet:<id>`, where the rule form opens with that wallet already chosen.
+- **Add Recipient/Beneficiary window (Figma):** Bank Name, Account Number with the **verified name and a ✓
+  under it**, Select Category, Payment Narration; Save / Create Rule.
+  - Figma has no name field, so the display name is the **verified account name**; an optional **Nickname**
+    (e.g. "Mama") was kept, because rules and history read better with it.
+- **Backend:**
+  - **Migration 00013** adds `wallets.accent_color` (allowed values checked by the database **and** by Go).
+  - `GET /api/wallets/{id}/summary` and `GET /api/beneficiaries/{id}/summary` return totals and the linked rule.
+    The column name in `linkedRule()` is chosen in code (`wallet_id` / `beneficiary_id`), never from user
+    input, so building that bit of SQL is safe.
+- **React idea: passing information through a mutation.** "Save" vs "Create Rule" is passed as part of
+  `mutate({ body, next })`, and `onSuccess(data, variables)` reads it back. That's more reliable than setting
+  state just before `mutate`.
+
 ---
 
 ## 7. Decisions, trade-offs and known gaps

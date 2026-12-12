@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Spinner } from '../components/ui'
 import { Modal } from '../components/Modal'
@@ -41,7 +41,11 @@ export default function RulesPage() {
   const beneficiaries = useQuery({ queryKey: ['beneficiaries'], queryFn: () => api.get<Beneficiary[]>('/beneficiaries') })
   const insights = useQuery({ queryKey: ['insights'], queryFn: () => api.get<Insights>('/insights?months=9') })
 
-  const [form, setForm] = useState<{ rule?: Rule } | null>(null)
+  const [params, setParams] = useSearchParams()
+  // "Create Rule" on a new wallet/beneficiary arrives as ?new=wallet:<id>: open the form for it straight away.
+  const [form, setForm] = useState<{ rule?: Rule; initialDestination?: string } | null>(() =>
+    params.get('new') ? { initialDestination: params.get('new') ?? undefined } : null,
+  )
   const [deleting, setDeleting] = useState<Rule | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
@@ -304,7 +308,17 @@ export default function RulesPage() {
       </section>
 
       {form && formReady && (
-        <RuleForm rule={form.rule} rules={list} wallets={wallets.data} beneficiaries={beneficiaries.data} onClose={() => setForm(null)} />
+        <RuleForm
+          rule={form.rule}
+          initialDestination={form.initialDestination}
+          rules={list}
+          wallets={wallets.data}
+          beneficiaries={beneficiaries.data}
+          onClose={() => {
+            setForm(null)
+            if (params.get('new')) setParams({}, { replace: true })
+          }}
+        />
       )}
       {deleting && <DeleteRule rule={deleting} onClose={() => setDeleting(null)} />}
     </div>

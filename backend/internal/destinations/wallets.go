@@ -21,12 +21,19 @@ var walletCategories = map[string]bool{
 	"education": true, "travel": true, "investment": true, "other": true,
 }
 
+// Accent colours a user may pick for a wallet card (Figma "Accent Color"). Must match migration 00013.
+var walletColors = map[string]bool{
+	"green": true, "orange": true, "purple": true, "blue": true,
+	"teal": true, "pink": true, "amber": true, "slate": true,
+}
+
 type Wallet struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Category    string    `json:"category"`
 	TargetKobo  *int64    `json:"target_kobo"`
 	Description *string   `json:"description"`
+	AccentColor *string   `json:"accent_color"`
 	BalanceKobo int64     `json:"balance_kobo"`
 	CreatedAt   time.Time `json:"created_at"`
 }
@@ -36,6 +43,7 @@ type walletInput struct {
 	Category    string  `json:"category"`
 	TargetKobo  *int64  `json:"target_kobo"`
 	Description *string `json:"description"`
+	AccentColor *string `json:"accent_color"`
 }
 
 func (in *walletInput) validate() map[string]string {
@@ -58,12 +66,23 @@ func (in *walletInput) validate() map[string]string {
 		errs["description"] = "Description can be up to 200 characters."
 	}
 	in.Description = desc
+	if in.AccentColor != nil {
+		c := strings.ToLower(strings.TrimSpace(*in.AccentColor))
+		switch {
+		case c == "":
+			in.AccentColor = nil
+		case walletColors[c]:
+			in.AccentColor = &c
+		default:
+			errs["accent_color"] = "Choose one of the colours."
+		}
+	}
 	return errs
 }
 
 // Every wallet query starts here: only this user's, only not archived, balance summed from the ledger.
 const walletSelect = `
-SELECT w.id, w.name, w.category, w.target_kobo, w.description, w.created_at,
+SELECT w.id, w.name, w.category, w.target_kobo, w.description, w.accent_color, w.created_at,
        COALESCE(SUM(CASE WHEN e.direction = 'credit' THEN e.amount_kobo ELSE -e.amount_kobo END), 0)
   FROM wallets w
   LEFT JOIN ledger_entries e ON e.account_id = w.ledger_account_id
@@ -73,7 +92,7 @@ type scanner interface{ Scan(dest ...any) error }
 
 func scanWallet(s scanner) (Wallet, error) {
 	var wl Wallet
-	err := s.Scan(&wl.ID, &wl.Name, &wl.Category, &wl.TargetKobo, &wl.Description, &wl.CreatedAt, &wl.BalanceKobo)
+	err := s.Scan(&wl.ID, &wl.Name, &wl.Category, &wl.TargetKobo, &wl.Description, &wl.AccentColor, &wl.CreatedAt, &wl.BalanceKobo)
 	return wl, err
 }
 
@@ -155,9 +174,9 @@ func (h *Handler) CreateWallet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO wallets (user_id, name, category, target_kobo, description, ledger_account_id)
-		 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-		user.ID, in.Name, in.Category, in.TargetKobo, in.Description, ledgerID).Scan(&walletID); err != nil {
+		`INSERT INTO wallets (user_id, name, category, target_kobo, description, ledger_account_id, accent_color)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+		user.ID, in.Name, in.Category, in.TargetKobo, in.Description, ledgerID, in.AccentColor).Scan(&walletID); err != nil {
 		internalError(w, "create wallet", err)
 		return
 	}
@@ -190,9 +209,10 @@ func (h *Handler) UpdateWallet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tag, err := h.Pool.Exec(ctx,
-		`UPDATE wallets SET name = $3, category = $4, target_kobo = $5, description = $6, updated_at = now()
+		`UPDATE wallets SET name = $3, category = $4, target_kobo = $5, description = $6, accent_color = $7,
+		        updated_at = now()
 		  WHERE id = $1 AND user_id = $2 AND archived_at IS NULL`,
-		id, user.ID, in.Name, in.Category, in.TargetKobo, in.Description)
+		id, user.ID, in.Name, in.Category, in.TargetKobo, in.Description, in.AccentColor)
 	if err != nil {
 		internalError(w, "update wallet", err)
 		return

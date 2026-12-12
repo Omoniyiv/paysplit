@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMe } from '../lib/auth'
 import { api } from '../lib/api'
-import { categoryStyle } from '../lib/categories'
+import { walletStyle } from '../lib/categories'
 import { formatDay, formatNaira, humanize } from '../lib/money'
 import type { Insights, SalaryAccountInfo, User, Wallet } from '../lib/types'
 import { Alert, Button, Spinner } from '../components/ui'
@@ -332,7 +332,7 @@ export default function AppHome() {
           )}
           <ul className="mt-4 space-y-3">
             {walletList.slice(0, 5).map((w) => {
-              const style = categoryStyle(w.category)
+              const style = walletStyle(w)
               const pct = w.target_kobo ? Math.min(100, Math.round((w.balance_kobo / w.target_kobo) * 100)) : null
               return (
                 <li key={w.id} className={`rounded-xl p-3 ${style.soft}`}>

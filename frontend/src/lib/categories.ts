@@ -37,3 +37,20 @@ const ICONS: Record<string, string> = {
 export function categoryIcon(category: string) {
   return ICONS[category] ?? ICONS.other
 }
+
+// Accent colours a user can pick for a wallet (Figma "Accent Color"). Must match the backend list.
+export const ACCENTS: Record<string, { label: string; bg: string; fg: string; soft: string }> = {
+  green: { label: 'Green', bg: 'bg-green-600', fg: 'text-green-700', soft: 'bg-green-50' },
+  orange: { label: 'Orange', bg: 'bg-orange-500', fg: 'text-orange-700', soft: 'bg-orange-50' },
+  purple: { label: 'Purple', bg: 'bg-violet-600', fg: 'text-violet-700', soft: 'bg-violet-50' },
+  blue: { label: 'Blue', bg: 'bg-sky-600', fg: 'text-sky-700', soft: 'bg-sky-50' },
+  teal: { label: 'Teal', bg: 'bg-teal-600', fg: 'text-teal-700', soft: 'bg-teal-50' },
+  pink: { label: 'Pink', bg: 'bg-pink-500', fg: 'text-pink-700', soft: 'bg-pink-50' },
+  amber: { label: 'Amber', bg: 'bg-amber-500', fg: 'text-amber-800', soft: 'bg-amber-50' },
+  slate: { label: 'Slate', bg: 'bg-slate-600', fg: 'text-slate-700', soft: 'bg-slate-100' },
+}
+
+// A wallet uses its chosen accent colour, or its category's colour if none was chosen.
+export function walletStyle(w: { category: string; accent_color: string | null }) {
+  return (w.accent_color && ACCENTS[w.accent_color]) || categoryStyle(w.category)
+}

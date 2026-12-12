@@ -45,6 +45,7 @@ export type Wallet = {
   category: string
   target_kobo: number | null
   description: string | null
+  accent_color: string | null
   balance_kobo: number
   created_at: string
 }
@@ -240,3 +241,23 @@ export type ActivityDetail = {
     rule_name?: string
   }
 }
+
+export type LinkedRule = {
+  id: string
+  name: string
+  method: 'fixed' | 'percentage'
+  amount_kobo: number | null
+  percentage_bps: number | null
+  priority: number
+  status: 'draft' | 'active' | 'paused'
+  updated_at: string
+}
+
+export type WalletSummary = {
+  wallet: Wallet
+  total_allocated_kobo: number
+  total_moved_out_kobo: number
+  rule: LinkedRule | null
+}
+
+export type BeneficiarySummary = { beneficiary: Beneficiary; total_sent_kobo: number; rule: LinkedRule | null }

@@ -202,6 +202,7 @@ func main() {
 				wr.Put("/{id}", destHandler.UpdateWallet)
 				wr.Delete("/{id}", destHandler.DeleteWallet)
 				wr.Post("/{id}/withdraw", destHandler.Withdraw)
+				wr.Get("/{id}/summary", destHandler.WalletSummary)
 			})
 
 			p.Route("/beneficiaries", func(br chi.Router) {
@@ -210,6 +211,7 @@ func main() {
 				br.Get("/{id}", destHandler.GetBeneficiary)
 				br.Put("/{id}", destHandler.UpdateBeneficiary)
 				br.Delete("/{id}", destHandler.DeleteBeneficiary)
+				br.Get("/{id}/summary", destHandler.BeneficiarySummary)
 			})
 
 			p.Route("/rules", func(rr chi.Router) {

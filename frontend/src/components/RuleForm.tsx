@@ -12,13 +12,14 @@ import type { Beneficiary, Rule, Wallet } from '../lib/types'
 
 type Props = {
   rule?: Rule
+  initialDestination?: string // "wallet:<id>" or "beneficiary:<id>", from a "Create Rule" button
   rules: Rule[]
   wallets: Wallet[]
   beneficiaries: Beneficiary[]
   onClose: () => void
 }
 
-export function RuleForm({ rule, rules, wallets, beneficiaries, onClose }: Props) {
+export function RuleForm({ rule, initialDestination, rules, wallets, beneficiaries, onClose }: Props) {
   const queryClient = useQueryClient()
   // Each destination may have only one rule.
   const taken = new Set(rules.filter((r) => r.id !== rule?.id).map((r) => r.destination_id))
@@ -26,10 +27,16 @@ export function RuleForm({ rule, rules, wallets, beneficiaries, onClose }: Props
 
   const freeCount = wallets.filter((w) => !taken.has(w.id)).length + beneficiaries.filter((b) => !taken.has(b.id)).length
 
-  const [name, setName] = useState(rule?.name ?? '')
-  const [destination, setDestination] = useState(rule ? `${rule.destination_type}:${rule.destination_id}` : '')
+  const preset = !rule && initialDestination?.match(/^(wallet|beneficiary):[0-9a-f-]{36}$/) ? initialDestination : ''
+  const presetName = preset
+    ? (wallets.find((w) => w.id === preset.split(':')[1]) ?? beneficiaries.find((b) => b.id === preset.split(':')[1]))?.name
+    : undefined
+  const [name, setName] = useState(rule?.name ?? presetName ?? '')
+  const [destination, setDestination] = useState(rule ? `${rule.destination_type}:${rule.destination_id}` : preset)
   // Figma: first choose "Move to Wallet" or "Send to Beneficiary", then pick which one.
-  const [destType, setDestType] = useState<'wallet' | 'beneficiary'>(rule?.destination_type ?? 'wallet')
+  const [destType, setDestType] = useState<'wallet' | 'beneficiary'>(
+    rule?.destination_type ?? (preset.startsWith('beneficiary') ? 'beneficiary' : 'wallet'),
+  )
   const [method, setMethod] = useState<'fixed' | 'percentage'>(rule?.method ?? 'percentage')
   const [value, setValue] = useState(
     rule ? (rule.method === 'fixed' ? koboToInput(rule.amount_kobo ?? 0) : bpsToInput(rule.percentage_bps ?? 0)) : '',
@@ -41,6 +48,8 @@ export function RuleForm({ rule, rules, wallets, beneficiaries, onClose }: Props
     mutationFn: (body: object) => (rule ? api.put<Rule>(`/rules/${rule.id}`, body) : api.post<Rule>('/rules', body)),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['rules'] })
+      queryClient.invalidateQueries({ queryKey: ['wallet-summary'] })
+      queryClient.invalidateQueries({ queryKey: ['beneficiary-summary'] })
       onClose()
     },
   })
