@@ -206,3 +206,15 @@ func RequireKYCApproved(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// RequireAdmin allows only administrators. It must run after RequireUser.
+func RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, ok := UserFrom(r.Context())
+		if !ok || u.Role != "admin" {
+			httpx.WriteError(w, http.StatusForbidden, "forbidden", "You don't have access to this.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

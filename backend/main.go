@@ -29,6 +29,7 @@ import (
 	"paysplit/internal/destinations"
 	"paysplit/internal/rules"
 	"paysplit/internal/split"
+	"paysplit/internal/transfers"
 )
 
 func main() {
@@ -104,6 +105,17 @@ func main() {
 	splitEngine.StartSweeper(context.Background(), time.Minute)
 
 	splitHandler := &split.Handler{Engine: splitEngine}
+
+	transferWorker := &transfers.Worker{Pool: pool, Provider: payProvider, Mailer: mailer}
+	transferWorker.Start(context.Background(), 30*time.Second)
+	transferHandler := &transfers.Handler{Worker: transferWorker}
+
+	perUserKey := func(prefix string) httprate.KeyFunc {
+		return func(r *http.Request) (string, error) {
+			u, _ := auth.UserFrom(r.Context())
+			return prefix + u.ID, nil
+		}
+	}
 
 	webhookHandler := &webhooks.Handler{
 		Provider:       payProvider,
@@ -198,6 +210,14 @@ func main() {
 				sr.Get("/preview", splitHandler.Preview)
 				sr.With(auth.RequireKYCApproved).Post("/run", splitHandler.Run)
 				sr.Get("/{id}", splitHandler.Get)
+			})
+
+			p.With(httprate.LimitBy(20, time.Minute, perUserKey("resolve:"))).Get("/banks/resolve", transferHandler.ResolveAccount)
+
+			p.Route("/admin", func(ar chi.Router) {
+				ar.Use(auth.RequireAdmin)
+				ar.Get("/transfers", transferHandler.ListForAdmin)
+				ar.Post("/transfers/{id}/authorize", transferHandler.Authorize)
 			})
 		})
 	})
