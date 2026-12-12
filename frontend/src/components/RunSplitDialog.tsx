@@ -6,26 +6,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Modal } from './Modal'
 import { Alert, Button, Spinner } from './ui'
 import { api, ApiError } from '../lib/api'
-import { formatNaira, humanize } from '../lib/money'
-import type { AllocationView, ExecutionDetail, SplitPreview } from '../lib/types'
-
-const SKIP: Record<string, string> = {
-  insufficient_funds: 'Not enough left',
-  amount_too_small: 'Amount too small',
-}
-
-export function allocationLabel(a: AllocationView) {
-  if (a.status === 'skipped') return SKIP[a.skip_reason ?? ''] ?? 'Skipped'
-  if (a.destination_type === 'wallet') return a.status === 'successful' ? 'Moved to wallet' : humanize(a.status)
-  switch (a.transfer_status) {
-    case 'success':
-    case 'successful': return 'Sent'
-    case 'awaiting_authorization': return 'Awaiting approval'
-    case 'failed':
-    case 'reversed': return 'Failed, refunded to salary'
-    default: return 'Sending to bank'
-  }
-}
+import { formatNaira } from '../lib/money'
+import { allocationLabel, skipLabel } from '../lib/labels'
+import type { ExecutionDetail, SplitPreview } from '../lib/types'
 
 export function RunSplitDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
@@ -129,7 +112,7 @@ export function RunSplitDialog({ onClose }: { onClose: () => void }) {
                       <>
                         <p className="text-sm font-medium text-amber-700">Skipped</p>
                         <p className="text-xs text-slate-500">
-                          {SKIP[l.skip_reason] ?? 'Skipped'} (needs {formatNaira(l.requested_kobo)})
+                          {skipLabel(l.skip_reason)} (needs {formatNaira(l.requested_kobo)})
                         </p>
                       </>
                     ) : (

@@ -305,6 +305,26 @@ Each step lists **what**, **why**, **files**, and **how it was tested**.
   - The search and bell icons were left out, because they would be buttons that do nothing.
   - "View Profile" will be added when the Profile page is built.
 
+### T1 Transactions to Figma
+- **What:** the Transactions page is now the Figma "Transaction & Splits History":
+  - a Reference column, category chips, coloured amounts (green in, blue to a wallet, red out);
+  - search, All / Salary / Wallet / Beneficiary filters, and **numbered pages** (‹ 1 2 3 … 10 ›);
+  - **Export Statement CSV** in the header, which respects the current filter and search.
+- **Receipt ("Transaction Details"):** click any row (here or on the dashboard). It shows the amount and
+  status, then the destination, type, bank, masked account, narration, split rule, timestamps, settlement
+  and provider references, the fee PaySplit paid, and the failure reason if any.
+  - **Export** prints the receipt; the browser's print window can "Save as PDF". A `@media print` rule in
+    `index.css` hides everything except `.print-area`.
+- **Split runs** kept as a second tab (one row per sharing of a salary) and still open the per-rule detail page.
+- **New backend:** `GET /api/activity/{kind}/{id}` reuses the same `itemsCTE`, which already filters by the
+  signed-in user, so another user's id simply returns 404 (no IDOR). Extra details come from a small query
+  per kind.
+  - A retry error on a transfer that later **succeeded** is not shown as a "failure reason".
+- **Clean-ups:** `allocationLabel` and the status words moved to `lib/labels.ts`, so component files only
+  export components (React Fast Refresh rule). `SelfieCapture` now decides "no camera support" in its
+  initial state instead of inside the effect (the React rule against `setState` in effects). Lint is clean.
+- **Research:** "SQL UNION ALL", "CSV injection OWASP", "CSS @media print", "React Fast Refresh only export components".
+
 ---
 
 ## 7. Decisions, trade-offs and known gaps

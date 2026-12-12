@@ -17,3 +17,22 @@
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
 }
+
+/* Printing a receipt: hide everything except the element marked .print-area. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: fixed;
+    inset: 0;
+    padding: 2rem;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

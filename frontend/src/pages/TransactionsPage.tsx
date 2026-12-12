@@ -1,14 +1,79 @@
-
-
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Alert, Button, Spinner } from '../components/ui'
 import { StatusBadge } from '../components/StatusBadge'
+import { ActivityTable, type ActivityFilter } from '../components/ActivityTable'
 import { api } from '../lib/api'
 import { formatDateTime, formatNaira } from '../lib/money'
 import type { SplitList } from '../lib/types'
 
 export default function TransactionsPage() {
+  const [tab, setTab] = useState<'activity' | 'runs'>('activity')
+  const [filters, setFilters] = useState<{ type: ActivityFilter; search: string }>({ type: 'all', search: '' })
+  const onFiltersChange = useCallback((f: { type: ActivityFilter; search: string }) => setFilters(f), [])
+  const exportHref = `/api/activity/export?type=${filters.type}&search=${encodeURIComponent(filters.search)}`
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Transactions</h1>
+          <nav aria-label="Breadcrumb" className="mt-1 text-sm text-slate-500">
+            <Link to="/app" className="text-brand-600 hover:underline">Dashboard</Link> / Transactions
+          </nav>
+        </div>
+        <a
+          href={exportHref}
+          download
+          className="inline-flex h-12 items-center gap-2 rounded-xl bg-brand-500 px-5 font-medium text-white hover:bg-brand-600"
+        >
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M12 15V4m0 0-4 4m4-4 4 4M5 14v5h14v-5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Export Statement CSV
+        </a>
+      </div>
+
+      <div role="tablist" aria-label="Views" className="flex gap-2">
+        {(
+          [
+            ['activity', 'Transaction & Splits History'],
+            ['runs', 'Split runs'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`rounded-full px-4 py-2 text-sm font-medium ${
+              tab === key ? 'bg-ink-900 text-white' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div role="tabpanel">
+        {tab === 'activity' ? (
+          <ActivityTable title="Transaction & Splits History" onFiltersChange={onFiltersChange} />
+        ) : (
+          <SplitRuns />
+        )}
+      </div>
+      {tab === 'runs' && (
+        <p className="text-sm text-slate-500">
+          A split run is one sharing of your salary: automatic when salary arrives, or when you press Run split now.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function SplitRuns() {
   const history = useInfiniteQuery({
     queryKey: ['splits', 'history'],
     queryFn: ({ pageParam }) =>
@@ -19,11 +84,7 @@ export default function TransactionsPage() {
   const items = history.data?.pages.flatMap((p) => p.items) ?? []
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Transactions</h1>
-        <p className="text-slate-600">Every split of your salary, newest first. Open one to see each rule's result.</p>
-      </div>
+    <div>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
         {history.isPending && (

@@ -305,7 +305,7 @@ export default function AppHome() {
         <ActivityTable
           title="Recent Activity & Splits"
           pageSize={6}
-          paged={false}
+          compact
           footer={
             <Link to="/app/transactions" className="font-medium text-brand-600 hover:underline">
               View all transactions →

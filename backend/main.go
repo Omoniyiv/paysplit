@@ -192,6 +192,7 @@ func main() {
 
 			p.Get("/activity", activityHandler.List)
 			p.Get("/activity/export", activityHandler.Export)
+			p.Get("/activity/{kind}/{id}", activityHandler.Detail)
 			p.Get("/insights", activityHandler.Insights)
 
 			p.Route("/wallets", func(wr chi.Router) {

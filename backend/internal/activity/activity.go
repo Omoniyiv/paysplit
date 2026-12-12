@@ -5,6 +5,7 @@ package activity
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"paysplit/internal/auth"
@@ -253,6 +256,82 @@ func (h *Handler) Insights(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"months": series, "active_rules": activeRules})
+}
+
+// ---------- One item, with its receipt details ----------
+
+type Details struct {
+	BankName            *string    `json:"bank_name,omitempty"`
+	AccountNumberMasked *string    `json:"account_number_masked,omitempty"`
+	AccountName         *string    `json:"account_name,omitempty"`
+	Narration           *string    `json:"narration,omitempty"`
+	ProviderReference   *string    `json:"provider_reference,omitempty"`
+	FailureReason       *string    `json:"failure_reason,omitempty"`
+	FeeKobo             *int64     `json:"fee_kobo,omitempty"`
+	CompletedAt         *time.Time `json:"completed_at,omitempty"`
+	RuleName            *string    `json:"rule_name,omitempty"`
+}
+
+func mask(n *string) *string {
+	if n == nil || len(*n) < 4 {
+		return n
+	}
+	m := "******" + (*n)[len(*n)-4:]
+	return &m
+}
+
+// Detail: GET /api/activity/{kind}/{id} : the receipt for one line of the list.
+// The same itemsCTE is used, so a user can only ever open their own items (anyone else's id gives 404).
+func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user, _ := auth.UserFrom(ctx)
+	kind := chi.URLParam(r, "kind")
+	id := chi.URLParam(r, "id")
+	if (kind != "salary" && kind != "wallet" && kind != "transfer") || !httpx.IsUUID(id) {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "We couldn't find that transaction.")
+		return
+	}
+
+	it, err := scanItem(h.Pool.QueryRow(ctx, itemsCTE+`SELECT * FROM items WHERE kind = $2 AND id = $3`, user.ID, kind, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "We couldn't find that transaction.")
+		return
+	}
+	if err != nil {
+		internalError(w, "activity detail", err)
+		return
+	}
+
+	var d Details
+	switch kind {
+	case "transfer":
+		var bank, acct string
+		var fee int64
+		err = h.Pool.QueryRow(ctx,
+			`SELECT bank_name, account_number, account_name, narration, provider_reference, last_error, fee_kobo, completed_at
+			   FROM transfers WHERE id = $1 AND user_id = $2`, id, user.ID,
+		).Scan(&bank, &acct, &d.AccountName, &d.Narration, &d.ProviderReference, &d.FailureReason, &fee, &d.CompletedAt)
+		d.BankName, d.AccountNumberMasked, d.FeeKobo = &bank, mask(&acct), &fee
+		if it.Status == "success" {
+			d.FailureReason = nil // an old retry error is not a failure reason once the transfer succeeded
+		}
+	case "salary":
+		var acct *string
+		err = h.Pool.QueryRow(ctx,
+			`SELECT account_number FROM salary_payments WHERE id = $1 AND user_id = $2`, id, user.ID).Scan(&acct)
+		d.AccountNumberMasked = mask(acct)
+	case "wallet":
+		var rule string
+		err = h.Pool.QueryRow(ctx,
+			`SELECT a.rule_name FROM split_allocations a JOIN split_executions e ON e.id = a.execution_id
+			  WHERE a.id = $1 AND e.user_id = $2`, id, user.ID).Scan(&rule)
+		d.RuleName = &rule
+	}
+	if err != nil {
+		internalError(w, "activity detail extras", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"item": it, "details": d})
 }
 
 func internalError(w http.ResponseWriter, what string, err error) {

@@ -30,15 +30,15 @@ type CameraState = 'starting' | 'live' | 'denied' | 'unavailable'
 export function SelfieCapture({ onCapture }: { onCapture: (dataUrl: string) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  const [state, setState] = useState<CameraState>('starting')
+  // Decide "no camera support" up front, instead of setting state inside the effect.
+  const [state, setState] = useState<CameraState>(() =>
+    typeof navigator.mediaDevices?.getUserMedia === 'function' ? 'starting' : 'unavailable',
+  )
   const [fileError, setFileError] = useState('')
 
   useEffect(() => {
     let cancelled = false
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setState('unavailable')
-      return
-    }
+    if (typeof navigator.mediaDevices?.getUserMedia !== 'function') return
     navigator.mediaDevices
       .getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
       .then((stream) => {

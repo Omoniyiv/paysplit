@@ -223,3 +223,18 @@ export type MonthTotals = {
 }
 
 export type Insights = { months: MonthTotals[]; active_rules: number }
+
+export type ActivityDetail = {
+  item: ActivityItem
+  details: {
+    bank_name?: string
+    account_number_masked?: string
+    account_name?: string | null
+    narration?: string | null
+    provider_reference?: string | null
+    failure_reason?: string | null
+    fee_kobo?: number
+    completed_at?: string | null
+    rule_name?: string
+  }
+}
