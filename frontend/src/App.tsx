@@ -13,15 +13,9 @@ import AppHome from './pages/AppHome'
 import KycPage from './pages/KycPage'
 import WalletsPage from './pages/WalletsPage'
 import RulesPage from './pages/RulesPage'
+import TransactionsPage from './pages/TransactionsPage'
+import SplitDetailPage from './pages/SplitDetailPage'
 
-function ComingNext({ title }: { title: string }) {
-  return (
-    <div>
-      <h1 className="text-2xl font-semibold">{title}</h1>
-      <p className="mt-2 text-slate-600">This page is being built next.</p>
-    </div>
-  )
-}
 
 export default function App() {
   return (
@@ -36,7 +30,8 @@ export default function App() {
         <Route element={<AppLayout />}>
           <Route path="/app" element={<AppHome />} />
           <Route path="/app/kyc" element={<KycPage />} />
-          <Route path="/app/transactions" element={<ComingNext title="Transactions" />} />
+          <Route path="/app/transactions" element={<TransactionsPage />} />
+          <Route path="/app/transactions/:id" element={<SplitDetailPage />} />
           <Route path="/app/wallets" element={<WalletsPage />} />
           <Route path="/app/rules" element={<RulesPage />} />
         </Route>

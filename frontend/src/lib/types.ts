@@ -87,12 +87,17 @@ export type ExecutionSummary = {
 
 export type AllocationView = {
   id: string
+  rule_id: string
   rule_name: string
   destination_type: 'wallet' | 'beneficiary'
+  destination_id: string
   destination_name: string
   priority: number
+  method: 'fixed' | 'percentage'
+  rule_value: number // kobo for fixed, basis points for percentage
   requested_kobo: number
   allocated_kobo: number
+  available_before_kobo: number
   status: string
   skip_reason: string | null
   transfer_status: string | null

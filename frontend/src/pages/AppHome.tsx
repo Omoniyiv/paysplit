@@ -136,7 +136,11 @@ export default function AppHome() {
                 <tbody>
                   {splits.data.items.map((x) => (
                     <tr key={x.id} className="border-b border-slate-50">
-                      <td className="py-3 pr-4 whitespace-nowrap">{formatDateTime(x.created_at)}</td>
+                      <td className="py-3 pr-4 whitespace-nowrap">
+                        <Link to={`/app/transactions/${x.id}`} className="font-medium text-brand-600 hover:underline">
+                          {formatDateTime(x.created_at)}
+                        </Link>
+                      </td>
                       <td className="py-3 pr-4">{x.trigger === 'manual' ? 'Run now' : 'Automatic'}</td>
                       <td className="py-3 pr-4 text-right font-medium">{formatNaira(x.allocated_kobo)}</td>
                       <td className="py-3 pr-4 text-right">{formatNaira(x.remaining_kobo)}</td>
