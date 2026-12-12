@@ -16,6 +16,11 @@ import RulesPage from './pages/RulesPage'
 import TransactionsPage from './pages/TransactionsPage'
 import SplitDetailPage from './pages/SplitDetailPage'
 import AdminTransfersPage from './pages/AdminTransfersPage'
+import { RequireAdmin } from './components/RequireAdmin'
+import { AdminLayout } from './components/AdminLayout'
+import AdminLoginPage from './pages/AdminLoginPage'
+import AdminOverviewPage from './pages/AdminOverviewPage'
+import AdminUsersPage from './pages/AdminUsersPage'
 
 
 export default function App() {
@@ -35,7 +40,15 @@ export default function App() {
           <Route path="/app/transactions/:id" element={<SplitDetailPage />} />
           <Route path="/app/wallets" element={<WalletsPage />} />
           <Route path="/app/rules" element={<RulesPage />} />
-          <Route path="/app/admin" element={<AdminTransfersPage />} />
+        </Route>
+      </Route>
+
+      <Route path="/admin/login" element={<AdminLoginPage />} />
+      <Route element={<RequireAdmin />}>
+        <Route element={<AdminLayout />}>
+          <Route path="/admin" element={<AdminOverviewPage />} />
+          <Route path="/admin/users" element={<AdminUsersPage />} />
+          <Route path="/admin/transfers" element={<AdminTransfersPage />} />
         </Route>
       </Route>
 

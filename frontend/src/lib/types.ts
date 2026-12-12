@@ -150,3 +150,50 @@ export type AdminTransfer = {
   last_error: string | null
   created_at: string
 }
+export type AdminOverview = {
+  total_users: number
+  verified_users: number
+  unverified_users: number
+  total_salary_kobo: number
+  paid_users: number
+  simulation_enabled: boolean
+  recent_users: {
+    id: string
+    first_name: string
+    last_name: string
+    email: string
+    kyc_status: string
+    role: string
+    created_at: string
+  }[]
+  recent_salary_payments: {
+    id: string
+    first_name: string
+    last_name: string
+    email: string
+    reference: string
+    amount_kobo: number
+    simulated: boolean
+    received_at: string
+  }[]
+}
+
+export type AdminUser = {
+  id: string
+  first_name: string
+  last_name: string
+  email: string
+  role: string
+  country: string | null
+  created_at: string
+  kyc_status: string
+  kyc_id_type: 'bvn' | 'nin' | null
+  has_salary_account: boolean
+  salary_bank_name: string | null
+  salary_account_masked: string | null
+  total_paid_kobo: number
+  last_salary_kobo: number | null
+  expected_salary_day: number | null
+}
+
+export type AdminUserList = { items: AdminUser[]; total: number; page: number; page_size: number }

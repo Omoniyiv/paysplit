@@ -30,6 +30,7 @@ import (
 	"paysplit/internal/rules"
 	"paysplit/internal/split"
 	"paysplit/internal/transfers"
+	"paysplit/internal/admin"
 )
 
 func main() {
@@ -127,6 +128,13 @@ func main() {
 		log.Println("WARNING: simulated pay-ins are allowed (development only)")
 	}
 
+	adminHandler := &admin.Handler{
+		Pool:           pool,
+		Salary:         salaryReceiver,
+		Splitter:       splitEngine,
+		AllowSimulated: cfg.AllowSimulatedPayins,
+	}
+
 	destHandler := &destinations.Handler{Pool: pool}
 	rulesHandler := &rules.Handler{Pool: pool}
 
@@ -219,6 +227,9 @@ func main() {
 				ar.Get("/transfers", transferHandler.ListForAdmin)
 				ar.Post("/transfers/{id}/authorize", transferHandler.Authorize)
 				ar.Post("/transfers/{id}/resend-otp", transferHandler.ResendOTP)
+				ar.Get("/overview", adminHandler.Overview)
+				ar.Get("/users", adminHandler.Users)
+				ar.Post("/users/{id}/pay-salary", adminHandler.PaySalary)
 			})
 		})
 	})
