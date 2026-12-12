@@ -72,10 +72,8 @@ func (h *Handler) ListForAdmin(w http.ResponseWriter, r *http.Request) {
 		status = "awaiting_authorization"
 	}
 	rows, err := h.Worker.Pool.Query(r.Context(),
-		`SELECT t.id, t.reference, t.status, t.amount_kobo, b.name, u.email, t.last_error, t.created_at
-		   FROM transfers t
-		   JOIN beneficiaries b ON b.id = t.beneficiary_id
-		   JOIN users u ON u.id = t.user_id
+		`SELECT t.id, t.reference, t.status, t.amount_kobo, t.beneficiary_name, u.email, t.last_error, t.created_at
+		   FROM transfers t JOIN users u ON u.id = t.user_id
 		  WHERE t.status = $1
 		  ORDER BY t.created_at LIMIT 100`, status)
 	if err != nil {

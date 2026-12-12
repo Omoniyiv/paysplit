@@ -26,6 +26,9 @@ type Rule struct {
 	BeneficiaryID   string
 	DestinationName string
 	WalletLedgerID  string
+
+	// Payout details of a beneficiary, copied at the moment the split runs.
+	BankCode, BankName, AccountNumber, AccountName, Narration string
 }
 
 // Line is the engine's decision for one rule.

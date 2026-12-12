@@ -242,9 +242,13 @@ func recordLine(ctx context.Context, tx pgx.Tx, in runInput, execID, payoutsID s
 	if l.Rule.DestinationType == "beneficiary" {
 		reference := "PS" + strings.ReplaceAll(allocID, "-", "")
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO transfers (user_id, allocation_id, beneficiary_id, amount_kobo, reference)
-			 VALUES ($1, $2, $3, $4, $5)`,
-			in.userID, allocID, l.Rule.BeneficiaryID, l.AllocatedKobo, reference); err != nil {
+			`INSERT INTO transfers
+			   (user_id, allocation_id, beneficiary_id, amount_kobo, reference,
+			    beneficiary_name, bank_code, bank_name, account_number, account_name, narration)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			in.userID, allocID, l.Rule.BeneficiaryID, l.AllocatedKobo, reference,
+			l.Rule.DestinationName, l.Rule.BankCode, l.Rule.BankName, l.Rule.AccountNumber,
+			nilIfEmpty(l.Rule.AccountName), nilIfEmpty(l.Rule.Narration)); err != nil {
 			return fmt.Errorf("create transfer: %w", err)
 		}
 	}
@@ -252,13 +256,16 @@ func recordLine(ctx context.Context, tx pgx.Tx, in runInput, execID, payoutsID s
 }
 
 // loadActiveRules reads the user's active rules whose destination still exists.
+// loadActiveRules reads the user's active rules whose destination still exists.
 func loadActiveRules(ctx context.Context, q queryer, userID string) ([]Rule, error) {
 	rows, err := q.Query(ctx,
 		`SELECT r.id, r.name, r.priority, r.created_at, r.method,
 		        COALESCE(r.amount_kobo, 0), COALESCE(r.percentage_bps, 0),
 		        CASE WHEN r.wallet_id IS NOT NULL THEN 'wallet' ELSE 'beneficiary' END,
 		        COALESCE(r.wallet_id::text, ''), COALESCE(r.beneficiary_id::text, ''),
-		        COALESCE(w.name, b.name), COALESCE(w.ledger_account_id::text, '')
+		        COALESCE(w.name, b.name), COALESCE(w.ledger_account_id::text, ''),
+		        COALESCE(b.bank_code, ''), COALESCE(b.bank_name, ''), COALESCE(b.account_number, ''),
+		        COALESCE(b.account_name, ''), COALESCE(b.narration, '')
 		   FROM split_rules r
 		   LEFT JOIN wallets w       ON w.id = r.wallet_id AND w.archived_at IS NULL
 		   LEFT JOIN beneficiaries b ON b.id = r.beneficiary_id AND b.archived_at IS NULL
@@ -275,7 +282,8 @@ func loadActiveRules(ctx context.Context, q queryer, userID string) ([]Rule, err
 		var priority int16
 		var bps int32
 		if err := rows.Scan(&r.ID, &r.Name, &priority, &r.CreatedAt, &r.Method, &r.AmountKobo, &bps,
-			&r.DestinationType, &r.WalletID, &r.BeneficiaryID, &r.DestinationName, &r.WalletLedgerID); err != nil {
+			&r.DestinationType, &r.WalletID, &r.BeneficiaryID, &r.DestinationName, &r.WalletLedgerID,
+			&r.BankCode, &r.BankName, &r.AccountNumber, &r.AccountName, &r.Narration); err != nil {
 			return nil, fmt.Errorf("scan rule: %w", err)
 		}
 		r.Priority = int(priority)

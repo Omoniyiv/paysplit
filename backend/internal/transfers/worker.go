@@ -27,12 +27,11 @@ type Worker struct {
 }
 
 type job struct {
-	ID, UserID, Reference, Status        string
-	AmountKobo                           int64
-	Attempts                             int // attempts made BEFORE this run
-	BeneficiaryID, BeneficiaryName       string
-	BankCode, AccountNumber              string
-	AccountName, Narration               *string
+	ID, UserID, Reference, Status            string
+	AmountKobo                               int64
+	Attempts                                 int // attempts made BEFORE this run
+	BeneficiaryName, BankCode, AccountNumber string
+	AccountName, Narration                   *string
 }
 
 // backoff: 30s, 1m, 2m, 4m … capped at 32 minutes.
@@ -141,13 +140,13 @@ func (w *Worker) claim(ctx context.Context, id string) (*job, error) {
 
 	var j job
 	err = tx.QueryRow(ctx,
-		`SELECT t.id, t.user_id, t.reference, t.status, t.amount_kobo, t.attempts,
-		        b.id, b.name, b.bank_code, b.account_number, b.account_name, b.narration
-		   FROM transfers t JOIN beneficiaries b ON b.id = t.beneficiary_id
-		  WHERE t.id = $1 AND t.status IN ('pending','processing') AND t.next_attempt_at <= now()
-		  FOR UPDATE OF t SKIP LOCKED`, id,
+		`SELECT id, user_id, reference, status, amount_kobo, attempts,
+		        beneficiary_name, bank_code, account_number, account_name, narration
+		   FROM transfers
+		  WHERE id = $1 AND status IN ('pending','processing') AND next_attempt_at <= now()
+		  FOR UPDATE SKIP LOCKED`, id,
 	).Scan(&j.ID, &j.UserID, &j.Reference, &j.Status, &j.AmountKobo, &j.Attempts,
-		&j.BeneficiaryID, &j.BeneficiaryName, &j.BankCode, &j.AccountNumber, &j.AccountName, &j.Narration)
+		&j.BeneficiaryName, &j.BankCode, &j.AccountNumber, &j.AccountName, &j.Narration)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil // another worker has it, or it's no longer due
 	}
@@ -212,7 +211,8 @@ func (w *Worker) accountName(ctx context.Context, j *job) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, _ = w.Pool.Exec(ctx, `UPDATE beneficiaries SET account_name = $2 WHERE id = $1`, j.BeneficiaryID, name)
+	_, _ = w.Pool.Exec(ctx, `UPDATE transfers SET account_name = $2 WHERE id = $1`, j.ID, name)
+
 	return name, nil
 }
 
@@ -405,10 +405,9 @@ func (w *Worker) notify(ctx context.Context, transferID string, success bool, re
 	var to, first, benName, bankName, acct, ref string
 	var amount, fee int64
 	err := w.Pool.QueryRow(ctx,
-		`SELECT u.email, u.first_name, b.name, b.bank_name, b.account_number, t.reference, t.amount_kobo, t.fee_kobo
-		   FROM transfers t
-		   JOIN users u ON u.id = t.user_id
-		   JOIN beneficiaries b ON b.id = t.beneficiary_id
+		`SELECT u.email, u.first_name, t.beneficiary_name, t.bank_name, t.account_number,
+		        t.reference, t.amount_kobo, t.fee_kobo
+		   FROM transfers t JOIN users u ON u.id = t.user_id
 		  WHERE t.id = $1`, transferID,
 	).Scan(&to, &first, &benName, &bankName, &acct, &ref, &amount, &fee)
 	if err != nil {
