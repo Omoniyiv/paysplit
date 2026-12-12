@@ -23,3 +23,97 @@ export type KycStatus = {
 }
 
 export type KycResult = { status: 'approved' | 'rejected'; reason: string | null; message: string }
+
+
+
+export type BankAccount = { bank_name: string; bank_code: string; account_number: string }
+
+export type SalaryAccountInfo = {
+  account: {
+    account_name: string
+    currency: string
+    balance_kobo: number
+    bank_accounts: BankAccount[] | null
+  } | null
+  expected_salary_day: number | null
+  next_expected_salary_date: string | null
+}
+
+export type Wallet = {
+  id: string
+  name: string
+  category: string
+  target_kobo: number | null
+  description: string | null
+  balance_kobo: number
+  created_at: string
+}
+
+export type PreviewLine = {
+  priority: number
+  rule_name: string
+  destination_type: 'wallet' | 'beneficiary'
+  destination_name: string
+  method: string
+  requested_kobo: number
+  allocated_kobo: number
+  available_before_kobo: number
+  skip_reason?: string
+}
+
+export type SplitPreview = {
+  available_kobo: number
+  allocated_kobo: number
+  remaining_kobo: number
+  can_run: boolean
+  reason: string
+  lines: PreviewLine[]
+}
+
+export type ExecutionSummary = {
+  id: string
+  trigger: string
+  status: string
+  note: string | null
+  salary_payment_id: string | null
+  base_kobo: number
+  available_kobo: number
+  allocated_kobo: number
+  remaining_kobo: number
+  to_wallets_kobo: number
+  to_beneficiaries_kobo: number
+  created_at: string
+}
+
+export type AllocationView = {
+  id: string
+  rule_name: string
+  destination_type: 'wallet' | 'beneficiary'
+  destination_name: string
+  priority: number
+  requested_kobo: number
+  allocated_kobo: number
+  status: string
+  skip_reason: string | null
+  transfer_status: string | null
+  transfer_reference: string | null
+}
+
+export type ExecutionDetail = { execution: ExecutionSummary; allocations: AllocationView[] }
+export type SplitList = { items: ExecutionSummary[]; next_before: string | null }
+
+
+
+export type Bank = { code: string; name: string }
+
+export type Beneficiary = {
+  id: string
+  name: string
+  category: string
+  bank_code: string
+  bank_name: string
+  account_number: string // masked (******6768) in lists, full when you open one
+  account_name: string | null
+  narration: string | null
+  created_at: string
+}

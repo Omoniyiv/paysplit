@@ -1,6 +1,6 @@
 
 
-import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
 
 export function Spinner({ className = '' }: { className?: string }) {
   return (
@@ -13,14 +13,15 @@ export function Spinner({ className = '' }: { className?: string }) {
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   loading?: boolean
-  variant?: 'primary' | 'secondary'
+  variant?: 'primary' | 'secondary' | 'danger'
 }
 
 export function Button({ loading, variant = 'primary', className = '', children, disabled, ...rest }: ButtonProps) {
-  const look =
-    variant === 'primary'
-      ? 'bg-brand-500 text-white hover:bg-brand-600'
-      : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+  const look = {
+    primary: 'bg-brand-500 text-white hover:bg-brand-600',
+    secondary: 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50',
+    danger: 'bg-red-600 text-white hover:bg-red-700',
+  }[variant]
   return (
     <button
       {...rest}
@@ -125,3 +126,43 @@ export function FullPageSpinner({ label = 'Loading…' }: { label?: string }) {
     </div>
   )
 }
+
+
+export function Card({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={`rounded-2xl border border-slate-200 bg-white p-6 ${className}`}>
+      <h2 className="text-sm font-medium text-slate-500">{title}</h2>
+      <div className="mt-2">{children}</div>
+    </section>
+  )
+}
+
+
+
+type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & { label: string; error?: string; hint?: string }
+
+export function SelectField({ label, error, hint, id, className = '', children, ...rest }: SelectProps) {
+  const autoId = useId()
+  const selectId = id ?? autoId
+  const messageId = `${selectId}-message`
+  return (
+    <div className={className}>
+      <label htmlFor={selectId} className="mb-1.5 block text-sm font-medium text-slate-700">{label}</label>
+      <select
+        id={selectId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error || hint ? messageId : undefined}
+        {...rest}
+        className={`h-14 w-full rounded-xl border bg-white px-4 text-slate-900 outline-none focus:ring-4
+          ${error ? 'border-red-400 focus:ring-red-100' : 'border-slate-300 focus:border-brand-500 focus:ring-brand-100'}`}
+      >
+        {children}
+      </select>
+      {(error || hint) && (
+        <p id={messageId} className={`mt-1.5 text-sm ${error ? 'text-red-600' : 'text-slate-500'}`}>{error ?? hint}</p>
+      )}
+    </div>
+  )
+}
+
+

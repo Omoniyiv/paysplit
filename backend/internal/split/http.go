@@ -183,19 +183,24 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v >= 1 && v <= 100 {
 		limit = v
 	}
-	before := time.Now().Add(time.Minute)
+
+	// First page: no time filter at all, so the app server's clock never matters.
+	// Later pages: only splits older than the last one already shown.
+	query := summarySelect
+	args := []any{user.ID}
 	if v := r.URL.Query().Get("before"); v != "" {
 		t, err := time.Parse(time.RFC3339Nano, v)
 		if err != nil {
 			httpx.WriteValidation(w, map[string]string{"before": "Use the next_before value from the previous page."})
 			return
 		}
-		before = t
+		args = append(args, t)
+		query += ` AND e.created_at < $2`
 	}
+	args = append(args, limit)
+	query += ` GROUP BY e.id ORDER BY e.created_at DESC LIMIT $` + strconv.Itoa(len(args))
 
-	rows, err := h.Engine.Pool.Query(r.Context(),
-		summarySelect+` AND e.created_at < $2 GROUP BY e.id ORDER BY e.created_at DESC LIMIT $3`,
-		user.ID, before, limit)
+	rows, err := h.Engine.Pool.Query(r.Context(), query, args...)
 	if err != nil {
 		internalError(w, "list splits", err)
 		return
