@@ -19,12 +19,14 @@ type ErrorBody = { error?: { code?: string; message?: string; fields?: Record<st
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
+  // A Blob (a picture) is sent as it is; anything else is sent as JSON.
+  const raw = body instanceof Blob
   try {
     res = await fetch(`/api${path}`, {
       method,
       credentials: 'same-origin',
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      headers: body === undefined ? undefined : { 'Content-Type': raw ? body.type : 'application/json' },
+      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, 'network_error', "We couldn't reach PaySplit. Check your connection and try again.")

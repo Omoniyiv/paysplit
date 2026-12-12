@@ -9,6 +9,7 @@ export type User = {
   phone: string | null
   kyc_status: string
   role: 'user' | 'admin'
+  photo_version: number | null // changes when the profile photo changes; null = no photo
 }
 
 export type KycStatus = {
@@ -266,3 +267,27 @@ export type WalletSummary = {
 }
 
 export type BeneficiarySummary = { beneficiary: Beneficiary; total_sent_kobo: number; rule: LinkedRule | null }
+
+// Profile & Setting (GET /api/me/settings)
+export type NotificationPrefs = {
+  salary_received: boolean
+  split_summary: boolean
+  transfer_receipt: boolean
+  transfer_failed: boolean
+}
+
+export type Settings = {
+  account_id: string
+  first_name: string
+  last_name: string
+  email: string
+  phone: string | null
+  kyc_status: string
+  names_locked: boolean
+  member_since: string
+  employer: string | null
+  expected_salary_kobo: number | null
+  expected_salary_day: number | null
+  password_updated_at: string
+  notifications: NotificationPrefs
+}

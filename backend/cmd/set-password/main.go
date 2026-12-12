@@ -1,6 +1,3 @@
-
-
-
 // Developer tool: set a new password for a test account.
 // Only someone with DATABASE_URL (the database key) can run it, so it is not a back door.
 package main
@@ -48,7 +45,7 @@ func main() {
 	defer conn.Close(ctx)
 
 	tag, err := conn.Exec(ctx,
-		`UPDATE users SET password_hash = $2, updated_at = now() WHERE email = $1`, email, string(hash))
+		`UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE email = $1`, email, string(hash))
 	if err != nil {
 		fmt.Println("update:", err)
 		os.Exit(1)

@@ -1,5 +1,3 @@
-
-
 package auth
 
 import (
@@ -33,6 +31,9 @@ type User struct {
 	Phone     *string `json:"phone"`
 	KYCStatus string  `json:"kyc_status"`
 	Role      string  `json:"role"`
+	// PhotoVersion changes every time the profile photo changes (nil = no photo).
+	// The page loads /api/me/photo?v=<PhotoVersion>, so a new photo is never hidden by the browser cache.
+	PhotoVersion *int64 `json:"photo_version"`
 }
 
 type ctxKey struct{}
@@ -161,12 +162,13 @@ func (h *Handler) RequireUser(next http.Handler) http.Handler {
 
 		var u User
 		err = h.Pool.QueryRow(r.Context(),
-			`SELECT u.id, u.first_name, u.last_name, u.email, u.country, u.phone, u.kyc_status, u.role
+			`SELECT u.id, u.first_name, u.last_name, u.email, u.country, u.phone, u.kyc_status, u.role,
+			        (SELECT (extract(epoch FROM p.updated_at) * 1000)::bigint FROM user_photos p WHERE p.user_id = u.id)
 			   FROM sessions s
 			   JOIN users u ON u.id = s.user_id
 			  WHERE s.token_hash = $1 AND s.expires_at > now()`,
 			hashToken(c.Value),
-		).Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Country, &u.Phone, &u.KYCStatus, &u.Role)
+		).Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Country, &u.Phone, &u.KYCStatus, &u.Role, &u.PhotoVersion)
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeUnauthenticated(w)
 			return
@@ -191,7 +193,6 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	u, _ := UserFrom(r.Context())
 	httpx.WriteJSON(w, http.StatusOK, u)
 }
-
 
 // RequireKYCApproved blocks restricted financial actions until verification is approved.
 // It must run after RequireUser.

@@ -386,8 +386,14 @@ func (e *Engine) notify(ctx context.Context, in runInput, out Outcome, lines []L
 		return
 	}
 	var to, name string
-	if err := e.Pool.QueryRow(ctx, `SELECT email, first_name FROM users WHERE id = $1`, in.userID).Scan(&to, &name); err != nil {
+	var wants bool // the user's "Split summary" email switch (Profile & Setting)
+	if err := e.Pool.QueryRow(ctx,
+		`SELECT email, first_name, notify_split_summary FROM users WHERE id = $1`, in.userID,
+	).Scan(&to, &name, &wants); err != nil {
 		log.Printf("split email: load user: %v", err)
+		return
+	}
+	if !wants {
 		return
 	}
 
@@ -402,6 +408,10 @@ func (e *Engine) notify(ctx context.Context, in runInput, out Outcome, lines []L
 		case l.SkipReason == SkipInsufficientFunds:
 			fmt.Fprintf(&b, "<li>%s: skipped. It needed %s but only %s was left.</li>",
 				dest, money.FormatNaira(l.RequestedKobo), money.FormatNaira(l.AvailableBeforeKobo))
+		case l.SkipReason == SkipConditionNotMet:
+			fmt.Fprintf(&b, "<li>%s: not applied (this payment didn't meet the rule's condition).</li>", dest)
+		case l.SkipReason == SkipMonthlyTargetReached:
+			fmt.Fprintf(&b, "<li>%s: not applied (its monthly target is already reached).</li>", dest)
 		case l.SkipReason != "":
 			fmt.Fprintf(&b, "<li>%s: skipped (the amount was too small).</li>", dest)
 		case l.Rule.DestinationType == "beneficiary":

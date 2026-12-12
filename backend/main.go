@@ -5,33 +5,32 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
-	"time"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/httprate"
 	"github.com/joho/godotenv"
 
-
 	_ "time/tzdata"
 
-	"paysplit/internal/payments"
-	"paysplit/internal/salary"
+	"paysplit/internal/activity"
+	"paysplit/internal/admin"
 	"paysplit/internal/auth"
 	"paysplit/internal/config"
 	"paysplit/internal/db"
+	"paysplit/internal/destinations"
 	"paysplit/internal/email"
 	"paysplit/internal/httpx"
-	"paysplit/internal/profile"
 	"paysplit/internal/kyc"
-	"paysplit/internal/webhooks"
-	"paysplit/internal/destinations"
+	"paysplit/internal/payments"
+	"paysplit/internal/profile"
 	"paysplit/internal/rules"
+	"paysplit/internal/salary"
 	"paysplit/internal/split"
 	"paysplit/internal/transfers"
-	"paysplit/internal/admin"
-	"paysplit/internal/activity"
+	"paysplit/internal/webhooks"
 )
 
 func main() {
@@ -78,12 +77,6 @@ func main() {
 	}
 
 	kycHandler := &kyc.Handler{Pool: pool, Router: kyc.NewRouter(providers), Mailer: mailer}
-
-	// Count KYC attempts per user, not per address: each real check costs money in live mode.
-	kycAttemptKey := func(r *http.Request) (string, error) {
-		u, _ := auth.UserFrom(r.Context())
-		return "kyc:" + u.ID, nil
-	}
 
 	loc, err := time.LoadLocation(cfg.AppTimezone)
 	if err != nil {
@@ -141,8 +134,6 @@ func main() {
 	destHandler := &destinations.Handler{Pool: pool}
 	rulesHandler := &rules.Handler{Pool: pool, Timezone: cfg.AppTimezone}
 
-
-
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
 	if cfg.TrustedProxyHops > 0 {
@@ -182,8 +173,18 @@ func main() {
 			p.Use(authHandler.RequireUser)
 			p.Get("/me", authHandler.Me)
 			p.Put("/me/profile", profileHandler.Update)
+			// Profile & Setting (Figma)
+			p.Get("/me/settings", profileHandler.Settings)
+			p.Put("/me/details", profileHandler.UpdateDetails)
+			p.Put("/me/salary-source", profileHandler.UpdateSalarySource)
+			p.Put("/me/notifications", profileHandler.UpdateNotifications)
+			p.With(httprate.LimitBy(5, 15*time.Minute, perUserKey("password:"))).Post("/me/password", authHandler.ChangePassword)
+			p.Get("/me/photo", profileHandler.Photo)
+			p.With(httprate.LimitBy(20, time.Hour, perUserKey("photo:"))).Put("/me/photo", profileHandler.UploadPhoto)
+			p.Delete("/me/photo", profileHandler.DeletePhoto)
 			p.Get("/kyc", kycHandler.Status)
-			p.With(httprate.LimitBy(5, 10*time.Minute, kycAttemptKey)).Post("/kyc", kycHandler.Submit)
+			// KYC is counted per user: each real check costs money in live mode.
+			p.With(httprate.LimitBy(5, 10*time.Minute, perUserKey("kyc:"))).Post("/kyc", kycHandler.Submit)
 			p.Get("/salary-account", salaryHandler.Get)
 			p.Put("/me/salary-day", salaryHandler.SetSalaryDay)
 			p.With(auth.RequireKYCApproved).Post("/salary-account", salaryHandler.Provision)

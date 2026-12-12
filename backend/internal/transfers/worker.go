@@ -1,5 +1,3 @@
-
-
 package transfers
 
 import (
@@ -407,14 +405,18 @@ func recomputeExecution(ctx context.Context, tx pgx.Tx, executionID string) erro
 func (w *Worker) notify(ctx context.Context, transferID string, success bool, reason string) {
 	var to, first, benName, bankName, acct, ref string
 	var amount, fee int64
+	var wantsReceipt, wantsFailure bool // the user's email switches (Profile & Setting)
 	err := w.Pool.QueryRow(ctx,
 		`SELECT u.email, u.first_name, t.beneficiary_name, t.bank_name, t.account_number,
-		        t.reference, t.amount_kobo, t.fee_kobo
+		        t.reference, t.amount_kobo, t.fee_kobo, u.notify_transfer_receipt, u.notify_transfer_failed
 		   FROM transfers t JOIN users u ON u.id = t.user_id
 		  WHERE t.id = $1`, transferID,
-	).Scan(&to, &first, &benName, &bankName, &acct, &ref, &amount, &fee)
+	).Scan(&to, &first, &benName, &bankName, &acct, &ref, &amount, &fee, &wantsReceipt, &wantsFailure)
 	if err != nil {
 		log.Printf("transfer email: %v", err)
+		return
+	}
+	if (success && !wantsReceipt) || (!success && !wantsFailure) {
 		return
 	}
 	masked := "******" + acct[max(len(acct)-4, 0):]

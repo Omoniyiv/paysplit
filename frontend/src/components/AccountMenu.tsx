@@ -1,16 +1,16 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Modal } from './Modal'
 import { Button } from './ui'
 import { AccountNumbers } from './SalaryWidgets'
+import { Avatar } from './Avatar'
 import { api } from '../lib/api'
 import type { SalaryAccountInfo, User } from '../lib/types'
 
 // The name pill in the top bar. Opens "account details" (Figma) and the sign-out confirmation.
 export function AccountMenu({ user }: { user: User }) {
   const [open, setOpen] = useState<'details' | 'signout' | null>(null)
-  const initial = user.first_name.charAt(0).toUpperCase()
 
   return (
     <>
@@ -20,9 +20,7 @@ export function AccountMenu({ user }: { user: User }) {
         onClick={() => setOpen('details')}
         className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-2.5 py-1.5 text-sm hover:bg-slate-50"
       >
-        <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-brand-100 font-semibold text-brand-700">
-          {initial}
-        </span>
+        <Avatar firstName={user.first_name} photoVersion={user.photo_version} />
         <span className="hidden sm:inline">{user.first_name}</span>
         <span className="sr-only">: open account details</span>
       </button>
@@ -49,7 +47,14 @@ export function AccountDetails({ user, onClose, onSignOut }: { user: User; onClo
         <p className="text-slate-600">You haven't opened a salary account yet. You can do it from the dashboard.</p>
       )}
       {onSignOut && (
-        <div className="mt-6 border-t border-slate-100 pt-6">
+        <div className="mt-6 grid gap-3 border-t border-slate-100 pt-6">
+          <Link
+            to="/app/settings"
+            onClick={onClose}
+            className="inline-flex h-12 items-center justify-center rounded-xl bg-brand-500 px-5 font-medium text-white hover:bg-brand-600"
+          >
+            Profile &amp; Settings
+          </Link>
           <Button variant="secondary" className="w-full" onClick={onSignOut}>Log out</Button>
         </div>
       )}

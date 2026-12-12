@@ -23,6 +23,7 @@ import { AdminLayout } from './components/AdminLayout'
 import AdminLoginPage from './pages/AdminLoginPage'
 import AdminOverviewPage from './pages/AdminOverviewPage'
 import AdminUsersPage from './pages/AdminUsersPage'
+import ProfilePage from './pages/ProfilePage'
 
 
 export default function App() {
@@ -44,6 +45,7 @@ export default function App() {
           <Route path="/app/wallets/:id" element={<WalletDetailPage />} />
           <Route path="/app/wallets/beneficiaries/:id" element={<BeneficiaryDetailPage />} />
           <Route path="/app/rules" element={<RulesPage />} />
+          <Route path="/app/settings" element={<ProfilePage />} />
         </Route>
       </Route>
 

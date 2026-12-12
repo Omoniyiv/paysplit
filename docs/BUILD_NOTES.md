@@ -213,6 +213,12 @@ docs/BUILD_NOTES.md   (this file)
 | POST | `/api/auth/register`, `/verify-email`, `/resend-verification`, `/login`, `/logout` | public (10/min) | accounts |
 | GET | `/api/me` | user | who am I |
 | PUT | `/api/me/profile` | user | country and phone |
+| GET | `/api/me/settings` | user | everything on Profile & Setting |
+| PUT | `/api/me/details` | user | first/last name (locked after KYC), phone |
+| PUT | `/api/me/salary-source` | user | employer, monthly salary, payday |
+| PUT | `/api/me/notifications` | user | the four email switches |
+| POST | `/api/me/password` | user, 5 per 15 min | change password, signs out other devices |
+| GET / PUT / DELETE | `/api/me/photo` | user | profile photo (PUT body is the picture itself) |
 | GET/POST | `/api/kyc` | user (POST 5 per 10 min) | status / verify identity |
 | GET | `/api/salary-account` | user | account, balance, payday |
 | POST | `/api/salary-account` | KYC-approved | open the account (BVN/NIN re-entry) |
@@ -477,6 +483,79 @@ there's no sender. Sender rules show "(only for payments from …)" there instea
 **Research:** "pure functions unit testing", "PostgreSQL CHECK constraint", "Monnify webhook
 paymentSourceInformation", "time zones month boundary".
 
+### P1 Profile & Setting (Figma 6187:45479)
+
+**What's on the screen and where each part comes from:**
+
+| Figma part | Built as | Data |
+|---|---|---|
+| Photo, name, "Tier 2" | Avatar + tier line | Tier 1 = email verified; Tier 2 = identity (KYC) approved |
+| Account ID + copy | `USER` + first 8 characters of the user's UUID | worked out, not stored |
+| Member since | month and year of sign-up | `users.created_at` |
+| Change profile photo | file picker → shrink to 256×256 JPEG in the browser → `PUT /api/me/photo` | `user_photos` table |
+| Account Details (number, name, bank, copy) | salary account card | `/api/salary-account` |
+| Wallets list with › | each row links to the wallet page | `/api/wallets` |
+| Here to help → Contact support | `mailto:` link | `VITE_SUPPORT_EMAIL` in `frontend/.env.local` |
+| Personal details | form: names, email (read-only), phone with +234 | `PUT /api/me/details` |
+| Salary Income Source | employer, monthly salary (NGN), payday (1st–31st) | `PUT /api/me/salary-source` |
+| Notifications tabs + switches | Email tab: 4 real switches. Push/SMS tabs: say they aren't available yet | `PUT /api/me/notifications` |
+| Security → Change password | dialog: current, new, confirm | `POST /api/me/password` |
+
+**Why some fields are locked.**
+- **Names after KYC.** Once your ID has confirmed your name, changing it would let someone verify as one
+  person and then become another. Village picture: the chief has stamped your name on the land paper;
+  you can't rub it out yourself. Locked when KYC is `approved` or `pending_review`.
+- **Email.** It's how you sign in, and changing it safely needs a confirmation email to the new address.
+  Not built (see §7).
+
+**The four email switches** each guard one email the app really sends:
+salary received (`salary/payins.go`), split summary (`split/engine.go`), transfer receipt and transfer
+failed (`transfers/worker.go`). Each of those places reads the switch in the same query that loads the
+user's email, so there's no extra trip to the database. **Security emails (password changed) are always
+sent**, whatever the switches say: if a thief changes your password, you must find out.
+
+**Why Push and SMS tabs say "not available yet".** We don't send push or SMS, and a switch that does
+nothing is a lie to the user. The tabs are there (as in Figma) with an honest message.
+
+**Changing the password, step by step** (`auth/password.go`):
+1. Check the current password with bcrypt (wrong → "Your current password is incorrect", and an audit entry).
+2. Check the new one with the same rules as sign-up, and that it differs from the current one.
+3. In one database transaction: save the new hash and `password_changed_at`, and **delete every other
+   session** (other devices are signed out; this one stays signed in).
+4. Email the user. Rate limit: 5 tries per 15 minutes per user, so a stolen session can't guess forever.
+
+Village picture: changing the lock on your hut. You must open the old lock first, and every spare key you
+handed out stops working.
+
+**The photo, safely** (`profile/photo.go`):
+- The browser crops and shrinks it first (`lib/photo.ts`), so it's about 20 KB.
+- The server **doesn't trust** the browser's label. It looks at the bytes (`http.DetectContentType`) and
+  decodes the picture header (`image.DecodeConfig`). Only real JPEG/PNG up to 300 KB and 2048×2048 is accepted.
+- It's stored in Postgres (`BYTEA`), so there's no extra storage service to sign up for or pay.
+- `/api/me` now returns `photo_version` (the time of the last change). Pages load
+  `/api/me/photo?v=<version>`, so the browser can cache it for a year and still shows a new photo straight away.
+- Served with `X-Content-Type-Options: nosniff`, so a browser never treats it as anything but an image.
+
+**Monthly salary is used elsewhere:** the Split Rules page uses it as the example salary when no salary has
+arrived yet.
+
+**Files:**
+- Migration `00015_profile_settings.sql`.
+- New: `profile/settings.go`, `profile/photo.go`, `profile/settings_test.go`, `auth/password.go`.
+- Changed: `auth/session.go` (`photo_version`), `main.go` (routes; rate limits use the existing `perUserKey("password:")` / `perUserKey("photo:")`),
+  `salary/payins.go`, `split/engine.go` (also: emails now say "not applied" for condition/monthly-target
+  skips), `transfers/worker.go`, `cmd/set-password` (records `password_changed_at`).
+- Frontend new: `pages/ProfilePage.tsx`, `components/Avatar.tsx`, `components/CopyButton.tsx`,
+  `lib/photo.ts`, `frontend/.env.example`.
+- Frontend changed: `App.tsx` (`/app/settings`), `AccountMenu.tsx` (photo + "Profile & Settings" button),
+  `lib/api.ts` (can send a picture), `lib/types.ts`, `RulesPage.tsx`.
+
+**Not taken from Figma:** a "Visa / Mastercard" card list component (6412:11313). PaySplit has no
+cards, so it isn't used on this screen.
+
+**Research:** "bcrypt compare", "invalidate sessions on password change OWASP", "canvas toBlob resize image",
+"http.DetectContentType", "ARIA switch role", "ARIA tabs pattern".
+
 ---
 
 ## 7. Decisions, trade-offs and known gaps
@@ -496,6 +575,8 @@ paymentSourceInformation", "time zones month boundary".
 - **Email sender.** Brevo with a Gmail sender works for testing; a custom domain is needed for good deliverability.
 - **Sign-up differs from Figma:** password and confirm-password were added (PRD FR-01).
 - **Sender names are matched by words, not exactly** (R2): "TALENT NATION LTD" = "Talent Nation, Ltd". A name with an extra word ("Talent Nation Limited") does not match; the user must type the name the bank shows.
+- **Changing your email** isn't built: it needs a confirmation link sent to the new address first.
+- **Push and SMS notifications** aren't built: email only (free, already set up).
 - **Admin login:** "Remember for 30 days" and "Forgot password" from Figma are not built (no fake controls).
 - **Not built yet (planned):** see the gap table in the conversation and the next steps below.
 
@@ -509,6 +590,7 @@ paymentSourceInformation", "time zones month boundary".
 | Secrets visible in screenshots | Close `.env` before sharing your screen |
 | Brevo rejected the sender | The sender must match the verified address exactly (a dot mattered) |
 | 404s from an old server still running | One named terminal per process; `Get-NetTCPConnection` to find who holds a port |
+| `go build`: "no new variables on left side of :=" in `main.go` (P1) | A rename gave a helper the same name as another helper further down. Search the file for a name before using it; reuse the existing helper (`perUserKey("password:")`) |
 | Deprecated `RealIP` / `LimitByIP` | Read deprecation notices; use the recommended replacement |
 | A beneficiary edit redirected pending money | Snapshot payment details at the moment of commitment |
 | Splits missing from history | **Two clocks**: never compare the app's clock with the database's; let one decide |

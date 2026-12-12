@@ -8,7 +8,7 @@ import { api } from '../lib/api'
 import { formatBps, formatDateTime, formatNaira, koboToInput, parseNaira } from '../lib/money'
 import { notApplicable, skipLabel } from '../lib/labels'
 import { conditionLabel, modeLabel, planSplit } from '../lib/plan'
-import type { Beneficiary, Insights, Rule, Wallet } from '../lib/types'
+import type { Beneficiary, Insights, Rule, Settings, Wallet } from '../lib/types'
 
 // One colour per rule in the allocation bar (cycled if there are more rules than colours).
 const SEGMENT = ['bg-brand-500', 'bg-cyan-400', 'bg-ink-900', 'bg-sky-900', 'bg-blue-800', 'bg-blue-400', 'bg-violet-500', 'bg-emerald-500', 'bg-amber-500', 'bg-rose-500']
@@ -38,6 +38,7 @@ export default function RulesPage() {
   const queryClient = useQueryClient()
   const rules = useQuery({ queryKey: ['rules'], queryFn: () => api.get<Rule[]>('/rules') })
   const wallets = useQuery({ queryKey: ['wallets'], queryFn: () => api.get<Wallet[]>('/wallets') })
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/me/settings') })
   const beneficiaries = useQuery({ queryKey: ['beneficiaries'], queryFn: () => api.get<Beneficiary[]>('/beneficiaries') })
   const insights = useQuery({ queryKey: ['insights'], queryFn: () => api.get<Insights>('/insights?months=9') })
 
@@ -63,9 +64,10 @@ export default function RulesPage() {
   const active = list.filter((r) => r.status === 'active')
   const formReady = wallets.data && beneficiaries.data && rules.data
 
-  // Baseline: the most recent month a salary arrived, otherwise ₦600,000. The user can type another.
+  // Baseline: the most recent month a salary arrived, else the monthly salary from Profile & Setting,
+  // else ₦600,000. The user can type another.
   const lastSalary = [...(insights.data?.months ?? [])].reverse().find((m) => m.salary_in_kobo > 0)?.salary_in_kobo
-  const defaultBaseline = lastSalary ?? 60000000
+  const defaultBaseline = lastSalary ?? settings.data?.expected_salary_kobo ?? 60000000
   const typed = baselineInput === null ? defaultBaseline : parseNaira(baselineInput)
   const baseline = typed && typed > 0 ? typed : 0
   const plan = baseline > 0 ? planSplit(active, baseline) : null

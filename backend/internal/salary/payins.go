@@ -50,12 +50,13 @@ func (rc *Receiver) RecordPayIn(ctx context.Context, provider string, evt paymen
 
 	// 1. Whose salary is this?
 	var userID, accountID, salaryLedgerID, firstName, emailAddr string
+	var wantsEmail bool // the user's "Salary received" email switch (Profile & Setting)
 	err = tx.QueryRow(ctx,
-		`SELECT sa.user_id, sa.id, sa.ledger_account_id, u.first_name, u.email
+		`SELECT sa.user_id, sa.id, sa.ledger_account_id, u.first_name, u.email, u.notify_salary_received
 		   FROM salary_accounts sa JOIN users u ON u.id = sa.user_id
 		  WHERE sa.provider = $1 AND sa.provider_reference = $2`,
 		provider, evt.AccountReference,
-	).Scan(&userID, &accountID, &salaryLedgerID, &firstName, &emailAddr)
+	).Scan(&userID, &accountID, &salaryLedgerID, &firstName, &emailAddr, &wantsEmail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PayInResult{}, ErrUnknownAccount
 	}
@@ -129,7 +130,9 @@ func (rc *Receiver) RecordPayIn(ctx context.Context, provider string, evt paymen
 		return PayInResult{}, fmt.Errorf("commit salary payment: %w", err)
 	}
 
-	rc.notify(ctx, emailAddr, firstName, evt.AmountKobo)
+	if wantsEmail {
+		rc.notify(ctx, emailAddr, firstName, evt.AmountKobo)
+	}
 	return PayInResult{PaymentID: paymentID, UserID: userID}, nil
 }
 
