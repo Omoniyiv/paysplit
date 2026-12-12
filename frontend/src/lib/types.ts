@@ -117,3 +117,19 @@ export type Beneficiary = {
   narration: string | null
   created_at: string
 }
+
+
+export type Rule = {
+  id: string
+  name: string
+  destination_type: 'wallet' | 'beneficiary'
+  destination_id: string
+  destination_name: string
+  destination_category: string
+  method: 'fixed' | 'percentage'
+  amount_kobo: number | null
+  percentage_bps: number | null
+  priority: number
+  status: 'draft' | 'active' | 'paused'
+  created_at: string
+}

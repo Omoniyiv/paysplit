@@ -12,6 +12,7 @@ import VerifyEmailPage from './pages/VerifyEmail'
 import AppHome from './pages/AppHome'
 import KycPage from './pages/KycPage'
 import WalletsPage from './pages/WalletsPage'
+import RulesPage from './pages/RulesPage'
 
 function ComingNext({ title }: { title: string }) {
   return (
@@ -37,7 +38,7 @@ export default function App() {
           <Route path="/app/kyc" element={<KycPage />} />
           <Route path="/app/transactions" element={<ComingNext title="Transactions" />} />
           <Route path="/app/wallets" element={<WalletsPage />} />
-          <Route path="/app/rules" element={<ComingNext title="Split Rules" />} />
+          <Route path="/app/rules" element={<RulesPage />} />
         </Route>
       </Route>
 

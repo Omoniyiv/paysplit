@@ -43,3 +43,27 @@ export function koboToInput(kobo: number) {
   const rest = kobo % 100
   return rest ? `${naira}.${String(rest).padStart(2, '0')}` : String(naira)
 }
+
+
+// Percentages travel as basis points: 1% = 100 bps, 12.5% = 1250 bps, 100% = 10000 bps.
+// "12.5" → 1250. Returns null unless it's between 0.01 and 100.
+export function parsePercent(input: string): number | null {
+  const s = input.replace(/[%\s]/g, '')
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return null
+  const [whole, frac = ''] = s.split('.')
+  const bps = Number(whole) * 100 + Number(frac.padEnd(2, '0'))
+  return bps >= 1 && bps <= 10000 ? bps : null
+}
+
+// 1250 → "12.5", 1000 → "10"
+export function bpsToInput(bps: number) {
+  const whole = Math.floor(bps / 100)
+  const rest = bps % 100
+  return rest ? `${whole}.${String(rest).padStart(2, '0').replace(/0$/, '')}` : String(whole)
+}
+
+export function formatBps(bps: number) {
+  return `${bpsToInput(bps)}%`
+}
+
+
