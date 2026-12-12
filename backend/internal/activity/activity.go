@@ -27,18 +27,19 @@ type Handler struct {
 }
 
 type Item struct {
-	Kind        string    `json:"kind"` // salary | wallet | transfer
-	ID          string    `json:"id"`
-	ExecutionID *string   `json:"execution_id"`
-	Title       string    `json:"title"`
-	Destination string    `json:"destination"`
-	Category    string    `json:"category"`
-	AmountKobo  int64     `json:"amount_kobo"`
-	Direction   string    `json:"direction"` // in | internal | out
-	Status      string    `json:"status"`
-	Reference   string    `json:"reference"`
-	Simulated   bool      `json:"simulated"`
-	OccurredAt  time.Time `json:"occurred_at"`
+	Kind          string    `json:"kind"` // salary | wallet | withdrawal | transfer
+	ID            string    `json:"id"`
+	ExecutionID   *string   `json:"execution_id"`
+	Title         string    `json:"title"`
+	Destination   string    `json:"destination"`
+	Category      string    `json:"category"`
+	AmountKobo    int64     `json:"amount_kobo"`
+	Direction     string    `json:"direction"` // in | internal | out
+	Status        string    `json:"status"`
+	Reference     string    `json:"reference"`
+	Simulated     bool      `json:"simulated"`
+	OccurredAt    time.Time `json:"occurred_at"`
+	DestinationID *string   `json:"destination_id"` // the wallet, beneficiary or salary account involved
 }
 
 // The three kinds of event, written as one list. UNION ALL stacks the rows of each SELECT.
@@ -47,22 +48,34 @@ WITH items AS (
   SELECT 'salary'::text AS kind, p.id::text AS id, NULL::text AS execution_id,
          'Salary received'::text AS title, 'Salary account'::text AS destination, 'salary'::text AS category,
          p.amount_kobo, 'in'::text AS direction, 'success'::text AS status,
-         p.provider_reference AS reference, p.simulated, p.received_at AS occurred_at
+         p.provider_reference AS reference, p.simulated, p.received_at AS occurred_at,
+         p.salary_account_id::text AS destination_id
     FROM salary_payments p
    WHERE p.user_id = $1
   UNION ALL
   SELECT 'wallet', a.id::text, a.execution_id::text,
          'Split to ' || a.destination_name, a.destination_name, COALESCE(w.category, 'other'),
          a.allocated_kobo, 'internal', 'success',
-         'SPL-' || upper(left(replace(a.id::text, '-', ''), 12)), false, a.created_at
+         'SPL-' || upper(left(replace(a.id::text, '-', ''), 12)), false, a.created_at,
+         a.wallet_id::text
     FROM split_allocations a
     JOIN split_executions e ON e.id = a.execution_id
     LEFT JOIN wallets w ON w.id = a.wallet_id
    WHERE e.user_id = $1 AND a.destination_type = 'wallet' AND a.status = 'successful' AND a.allocated_kobo > 0
   UNION ALL
+  SELECT 'withdrawal', d.id::text, NULL::text,
+         'From ' || wl.name || ' to salary account', wl.name, wl.category,
+         d.amount_kobo, 'return', 'success',
+         'WDR-' || upper(left(replace(d.id::text, '-', ''), 12)), false, d.created_at,
+         d.wallet_id::text
+    FROM wallet_withdrawals d
+    JOIN wallets wl ON wl.id = d.wallet_id
+   WHERE d.user_id = $1
+  UNION ALL
   SELECT 'transfer', t.id::text, a.execution_id::text,
          'Transfer to ' || t.beneficiary_name, t.beneficiary_name || ' · ' || t.bank_name, COALESCE(b.category, 'other'),
-         t.amount_kobo, 'out', t.status, t.reference, false, t.created_at
+         t.amount_kobo, 'out', t.status, t.reference, false, t.created_at,
+         t.beneficiary_id::text
     FROM transfers t
     JOIN split_allocations a ON a.id = t.allocation_id
     LEFT JOIN beneficiaries b ON b.id = t.beneficiary_id
@@ -70,36 +83,44 @@ WITH items AS (
 )`
 
 const itemsFilter = `
- WHERE ($2::text = 'all' OR kind = $2::text)
+ WHERE ($2::text = 'all' OR kind = $2::text
+        OR ($2::text = 'wallets' AND kind IN ('wallet', 'withdrawal')))
    AND ($3::text = '' OR title ILIKE '%' || $3::text || '%'
                       OR reference ILIKE '%' || $3::text || '%'
-                      OR category ILIKE '%' || $3::text || '%')`
+                      OR category ILIKE '%' || $3::text || '%')
+   AND ($4::text = '' OR destination_id = $4::text)`
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-func readFilters(r *http.Request) (kind, search string) {
+func readFilters(r *http.Request) (kind, search, destination string) {
 	kind = r.URL.Query().Get("type")
-	if kind != "salary" && kind != "wallet" && kind != "transfer" {
+	switch kind {
+	case "salary", "wallet", "withdrawal", "wallets", "transfer":
+	default:
 		kind = "all"
 	}
 	search = strings.TrimSpace(r.URL.Query().Get("search"))
 	if len(search) > 100 {
 		search = search[:100]
 	}
-	return kind, likeEscaper.Replace(search)
+	destination = r.URL.Query().Get("destination_id")
+	if destination != "" && !httpx.IsUUID(destination) {
+		destination = "" // not a valid id: ignore it rather than error
+	}
+	return kind, likeEscaper.Replace(search), destination
 }
 
 func scanItem(s interface{ Scan(...any) error }, extra ...any) (Item, error) {
 	var it Item
 	dest := []any{&it.Kind, &it.ID, &it.ExecutionID, &it.Title, &it.Destination, &it.Category,
-		&it.AmountKobo, &it.Direction, &it.Status, &it.Reference, &it.Simulated, &it.OccurredAt}
+		&it.AmountKobo, &it.Direction, &it.Status, &it.Reference, &it.Simulated, &it.OccurredAt, &it.DestinationID}
 	return it, s.Scan(append(dest, extra...)...)
 }
 
 // List: GET /api/activity?type=all|salary|wallet|transfer&search=&page=1&limit=10
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFrom(r.Context())
-	kind, search := readFilters(r)
+	kind, search, destination := readFilters(r)
 	page, err := strconv.Atoi(r.URL.Query().Get("page"))
 	if err != nil || page < 1 {
 		page = 1
@@ -111,8 +132,8 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.Pool.Query(r.Context(),
 		itemsCTE+`SELECT *, COUNT(*) OVER () FROM items`+itemsFilter+
-			` ORDER BY occurred_at DESC, id LIMIT $4 OFFSET $5`,
-		user.ID, kind, search, limit, (page-1)*limit)
+			` ORDER BY occurred_at DESC, id LIMIT $5 OFFSET $6`,
+		user.ID, kind, search, destination, limit, (page-1)*limit)
 	if err != nil {
 		internalError(w, "list activity", err)
 		return
@@ -139,11 +160,11 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 // Export: GET /api/activity/export?type=&search= : the same list as a CSV statement.
 func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFrom(r.Context())
-	kind, search := readFilters(r)
+	kind, search, destination := readFilters(r)
 
 	rows, err := h.Pool.Query(r.Context(),
 		itemsCTE+`SELECT * FROM items`+itemsFilter+` ORDER BY occurred_at DESC, id LIMIT 5000`,
-		user.ID, kind, search)
+		user.ID, kind, search, destination)
 	if err != nil {
 		internalError(w, "export activity", err)
 		return
@@ -287,7 +308,7 @@ func (h *Handler) Detail(w http.ResponseWriter, r *http.Request) {
 	user, _ := auth.UserFrom(ctx)
 	kind := chi.URLParam(r, "kind")
 	id := chi.URLParam(r, "id")
-	if (kind != "salary" && kind != "wallet" && kind != "transfer") || !httpx.IsUUID(id) {
+	if (kind != "salary" && kind != "wallet" && kind != "withdrawal" && kind != "transfer") || !httpx.IsUUID(id) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "We couldn't find that transaction.")
 		return
 	}

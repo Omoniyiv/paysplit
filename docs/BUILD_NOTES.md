@@ -351,6 +351,37 @@ Each step lists **what**, **why**, **files**, and **how it was tested**.
   so a screen reader doesn't just hear "button, button, button".
 - **Research:** "N+1 query problem", "SQL GROUP BY", "accessible icon buttons aria-label".
 
+### W1 Destinations (My Wallet) to Figma
+- **What:**
+  - Page titled **Destinations** with **Wallets / Beneficiary** tabs. The tab is kept in the address
+    (`?tab=beneficiaries`), so refresh and Back work.
+  - **Coloured wallet cards:** a category icon, the balance, a thick target progress bar with %,
+    "Created" date, edit/remove icons and **View wallet**.
+  - **Beneficiary cards:** bank, masked account, verified account name, edit/remove.
+  - **All Wallet Activity** (or **All Beneficiary Transfers** on the other tab) below, reusing the activity table.
+  - **View wallet** opens that wallet's own activity.
+- **Backend:** the activity list now carries `destination_id` (the wallet, beneficiary or salary account)
+  and accepts `?destination_id=` to show one destination only. An invalid id is ignored rather than causing an error.
+- **"Create Wallet" links** (dashboard hero, empty wallets panel) go to `/app/wallets?create=1`, which opens the
+  form straight away. Closing it removes `create=1`, so a refresh doesn't reopen it.
+- **Money out (wallet → salary account):** a **Move money out** button on each wallet card and in the wallet
+  window. This makes Figma's **All / Money in / Money out** switch real.
+  - **Endpoint:** `POST /api/wallets/{id}/withdraw {amount_kobo, idempotency_key}`.
+  - **Safety:**
+    - the user's row is locked (`FOR UPDATE`), so a split and a withdrawal can't spend the same naira at once;
+    - the same idempotency key returns the first result and moves nothing;
+    - you can't move more than the wallet holds (checked against the ledger balance inside the locked transaction).
+  - **Ledger:** one `wallet_to_salary` transaction: **debit** the wallet (it goes down), **credit** the salary
+    account (it goes up). The kind was planned in migration 00002 and is used for the first time here.
+  - **Migration 00012:** `wallet_withdrawals` (`UNIQUE(user_id, idempotency_key)`) lists withdrawals and
+    keeps them once-only.
+  - **Activity:** a new kind, `withdrawal`, with direction `return`, shown as "↩ ₦…".
+    Filter values: `wallets` (in and out), `wallet` (money in), `withdrawal` (money out).
+  - **Side effect, on purpose:** money moved back to the salary account can be split again with Run split now.
+    That's the user's choice.
+  - Emptying a wallet this way also lets the user **remove** it (the remove check requires a zero balance).
+- **Research:** "React Router useSearchParams", "URL as state".
+
 ---
 
 ## 7. Decisions, trade-offs and known gaps

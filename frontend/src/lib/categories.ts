@@ -17,3 +17,23 @@ export const CATEGORY_STYLE: Record<string, { bg: string; fg: string; soft: stri
 export function categoryStyle(category: string) {
   return CATEGORY_STYLE[category] ?? CATEGORY_STYLE.other
 }
+
+// A simple line icon per category (SVG path data, 24x24).
+const ICONS: Record<string, string> = {
+  savings: 'M5 11a7 6 0 0 1 14 0v3a2 2 0 0 1-2 2h-1l-1 3h-2l-1-2h-2l-1 2H7l-1-3a3 3 0 0 1-1-3zM15 10h.01',
+  emergency: 'M3 12h4l3-7 4 14 3-7h4',
+  investment: 'M4 19h16M6 16l4-5 3 3 5-7',
+  rent: 'M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6',
+  bills: 'M7 3h10v18l-2-1-2 1-2-1-2 1-2-1zM9 8h6M9 12h6',
+  utilities: 'M13 2 4 14h7l-1 8 9-12h-7z',
+  education: 'M3 8l9-4 9 4-9 4zM7 10v5c3 2 7 2 10 0v-5',
+  travel: 'M2 16l20-8-4 10-6-3-4 4v-6z',
+  family: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c1-4 11-4 12 0M12 20c1-4 9-4 10 0',
+  personal: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-5 15-5 16 0',
+  salary: 'M3 7h18v10H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  other: 'M3 7h18v12H3zM16 13h2M3 7l3-4h12l3 4',
+}
+
+export function categoryIcon(category: string) {
+  return ICONS[category] ?? ICONS.other
+}

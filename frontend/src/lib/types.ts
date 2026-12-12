@@ -200,18 +200,19 @@ export type AdminUser = {
 export type AdminUserList = { items: AdminUser[]; total: number; page: number; page_size: number }
 
 export type ActivityItem = {
-  kind: 'salary' | 'wallet' | 'transfer'
+  kind: 'salary' | 'wallet' | 'withdrawal' | 'transfer'
   id: string
   execution_id: string | null
   title: string
   destination: string
   category: string
   amount_kobo: number
-  direction: 'in' | 'internal' | 'out'
+  direction: 'in' | 'internal' | 'return' | 'out'
   status: string
   reference: string
   simulated: boolean
   occurred_at: string
+  destination_id: string | null
 }
 
 export type ActivityList = { items: ActivityItem[]; total: number; page: number; page_size: number }

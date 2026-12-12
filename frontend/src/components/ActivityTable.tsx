@@ -9,17 +9,22 @@ import { activityStatus } from '../lib/labels'
 import { formatDateTime, formatNaira, humanize } from '../lib/money'
 import type { ActivityItem, ActivityList } from '../lib/types'
 
-const FILTERS = [
+// What the backend's ?type= understands:
+//   all | salary | wallets (in and out) | wallet (money in) | withdrawal (money out) | transfer
+export type ActivityFilter = 'all' | 'salary' | 'wallets' | 'wallet' | 'withdrawal' | 'transfer'
+export type FilterOption = { value: ActivityFilter; label: string }
+
+const DEFAULT_FILTERS: FilterOption[] = [
   { value: 'all', label: 'All' },
   { value: 'salary', label: 'Salary' },
-  { value: 'wallet', label: 'Wallet' },
+  { value: 'wallets', label: 'Wallet' },
   { value: 'transfer', label: 'Beneficiary' },
-] as const
-export type ActivityFilter = (typeof FILTERS)[number]['value']
+]
 
 function Amount({ item }: { item: ActivityItem }) {
   if (item.direction === 'in') return <span className="font-medium text-green-600">+{formatNaira(item.amount_kobo)}</span>
   if (item.direction === 'out') return <span className="font-medium text-red-600">-{formatNaira(item.amount_kobo)}</span>
+  if (item.direction === 'return') return <span className="font-medium text-slate-700">↩ {formatNaira(item.amount_kobo)}</span>
   return <span className="font-medium text-brand-600">{formatNaira(item.amount_kobo)}</span>
 }
 
@@ -27,6 +32,7 @@ function KindIcon({ kind }: { kind: ActivityItem['kind'] }) {
   const look = {
     salary: { cls: 'bg-green-50 text-green-600', label: 'Money in', d: 'M12 19V5M5 12l7-7 7 7' },
     wallet: { cls: 'bg-brand-50 text-brand-600', label: 'Moved to wallet', d: 'M4 7h16v12H4zM16 13h2' },
+    withdrawal: { cls: 'bg-slate-100 text-slate-600', label: 'Moved out of wallet', d: 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-2' },
     transfer: { cls: 'bg-red-50 text-red-600', label: 'Money out', d: 'M12 5v14M5 12l7 7 7-7' },
   }[kind]
   return (
@@ -47,14 +53,23 @@ export function ActivityTable({
   compact = false,
   footer,
   onFiltersChange,
+  fixedType,
+  filters = DEFAULT_FILTERS,
+  destinationId,
+  emptyText = 'Salary and splits will be displayed here.',
 }: {
   title: string
   pageSize?: number
   compact?: boolean
   footer?: ReactNode
   onFiltersChange?: (f: { type: ActivityFilter; search: string }) => void
+  fixedType?: ActivityFilter // show only one kind and hide the filter buttons
+  filters?: FilterOption[] // the filter buttons to show (first one is the default)
+  destinationId?: string // show only one wallet's or beneficiary's activity
+  emptyText?: string
 }) {
-  const [filter, setFilter] = useState<ActivityFilter>('all')
+  const [chosen, setFilter] = useState<ActivityFilter>(filters[0].value)
+  const filter = fixedType ?? chosen
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
   const [page, setPage] = useState(1)
@@ -70,10 +85,11 @@ export function ActivityTable({
   }, [filter, debounced, onFiltersChange])
 
   const list = useQuery({
-    queryKey: ['activity', filter, debounced, page, pageSize],
+    queryKey: ['activity', filter, debounced, page, pageSize, destinationId ?? ''],
     queryFn: () =>
       api.get<ActivityList>(
-        `/activity?type=${filter}&search=${encodeURIComponent(debounced)}&page=${page}&limit=${pageSize}`,
+        `/activity?type=${filter}&search=${encodeURIComponent(debounced)}&page=${page}&limit=${pageSize}` +
+          (destinationId ? `&destination_id=${destinationId}` : ''),
       ),
     placeholderData: keepPreviousData,
   })
@@ -101,8 +117,9 @@ export function ActivityTable({
               className="h-10 w-44 rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100"
             />
           </label>
+          {!fixedType && (
           <div role="group" aria-label="Filter transactions" className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">
-            {FILTERS.map((f) => (
+            {filters.map((f) => (
               <button
                 key={f.value}
                 type="button"
@@ -119,6 +136,7 @@ export function ActivityTable({
               </button>
             ))}
           </div>
+          )}
         </div>
       </div>
 
@@ -133,7 +151,7 @@ export function ActivityTable({
           <div className="py-10 text-center">
             <p className="font-semibold text-slate-900">No activity yet</p>
             <p className="text-sm text-slate-500">
-              {debounced || filter !== 'all' ? 'Nothing matches this filter.' : 'Salary and splits will be displayed here.'}
+              {debounced || (!fixedType && filter !== filters[0].value) ? 'Nothing matches this filter.' : emptyText}
             </p>
           </div>
         )}

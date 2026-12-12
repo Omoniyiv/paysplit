@@ -201,6 +201,7 @@ func main() {
 				wr.Get("/{id}", destHandler.GetWallet)
 				wr.Put("/{id}", destHandler.UpdateWallet)
 				wr.Delete("/{id}", destHandler.DeleteWallet)
+				wr.Post("/{id}/withdraw", destHandler.Withdraw)
 			})
 
 			p.Route("/beneficiaries", func(br chi.Router) {

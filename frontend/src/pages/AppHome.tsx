@@ -137,7 +137,7 @@ export default function AppHome() {
                 <path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </a>
-            <Link to="/app/wallets" className="inline-flex h-12 items-center rounded-xl border border-white/20 px-4 font-medium hover:bg-white/10">
+            <Link to="/app/wallets?create=1" className="inline-flex h-12 items-center rounded-xl border border-white/20 px-4 font-medium hover:bg-white/10">
               + Create Wallet
             </Link>
             {account && <Button onClick={() => setRunning(true)}>Run split now</Button>}
@@ -325,7 +325,7 @@ export default function AppHome() {
             <div className="py-10 text-center">
               <p className="font-semibold text-slate-900">No wallet yet</p>
               <p className="text-sm text-slate-500">You have no wallet to display yet.</p>
-              <Link to="/app/wallets" className="mt-3 inline-block rounded-lg bg-brand-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-600">
+              <Link to="/app/wallets?create=1" className="mt-3 inline-block rounded-lg bg-brand-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-600">
                 Create Wallet
               </Link>
             </div>

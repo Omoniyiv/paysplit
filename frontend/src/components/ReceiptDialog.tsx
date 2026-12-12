@@ -30,12 +30,25 @@ export function ReceiptDialog({ item, onClose }: { item: Pick<ActivityItem, 'kin
 function Receipt({ data }: { data: ActivityDetail }) {
   const { item: it, details: d } = data
   const st = activityStatus(it.status)
-  const heading =
-    it.direction === 'in' ? 'Total Received Amount' : it.direction === 'out' ? 'Total Disbursed Amount' : 'Total Allocated Amount'
-  const type = it.kind === 'salary' ? 'Salary account (money in)' : it.kind === 'wallet' ? 'Wallet' : 'Bank transfer'
+  const heading = {
+    in: 'Total Received Amount',
+    out: 'Total Disbursed Amount',
+    return: 'Total Moved Out',
+    internal: 'Total Allocated Amount',
+  }[it.direction]
+  const type = {
+    salary: 'Salary account (money in)',
+    wallet: 'Wallet',
+    withdrawal: 'Wallet → salary account (money out)',
+    transfer: 'Bank transfer',
+  }[it.kind]
 
   const rows: [string, string | null | undefined][] = [
-    [it.kind === 'salary' ? 'Received into' : 'Recipient / Destination', it.kind === 'transfer' ? it.title.replace(/^Transfer to /, '') : it.destination],
+    [
+      it.kind === 'salary' ? 'Received into' : it.kind === 'withdrawal' ? 'From wallet' : 'Recipient / Destination',
+      it.kind === 'transfer' ? it.title.replace(/^Transfer to /, '') : it.destination,
+    ],
+    ['To', it.kind === 'withdrawal' ? 'Salary account' : null],
     ['Destination Type', type],
     ['Category', humanize(it.category)],
     ['Bank', d.bank_name],
