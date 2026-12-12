@@ -1,5 +1,3 @@
-
-
 package split
 
 import (
@@ -49,13 +47,14 @@ func (e *Engine) Preview(ctx context.Context, userID, kycStatus string) (Preview
 	if err != nil {
 		return Preview{}, err
 	}
-	rules, err := loadActiveRules(ctx, e.Pool, userID)
+	rules, err := loadActiveRules(ctx, e.Pool, userID, e.tz())
 	if err != nil {
 		return Preview{}, err
 	}
 
 	p := Preview{AvailableKobo: max(balance, 0)}
-	p.Lines, p.AllocatedKobo = Plan(rules, p.AvailableKobo, p.AvailableKobo)
+	// Run Now has no single incoming payment: the balance is the "inflow" and the sender is unknown.
+	p.Lines, p.AllocatedKobo = PlanFor(rules, p.AvailableKobo, p.AvailableKobo, Inflow{AmountKobo: p.AvailableKobo})
 	p.RemainingKobo = p.AvailableKobo - p.AllocatedKobo
 
 	switch {
@@ -107,7 +106,7 @@ func (e *Engine) RunManual(ctx context.Context, userID, key string, expectedAvai
 	if balance != expectedAvailable {
 		return Outcome{}, ErrPreviewOutdated
 	}
-	rules, err := loadActiveRules(ctx, tx, userID)
+	rules, err := loadActiveRules(ctx, tx, userID, e.tz())
 	if err != nil {
 		return Outcome{}, err
 	}

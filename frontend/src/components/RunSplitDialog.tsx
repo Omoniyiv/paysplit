@@ -7,7 +7,7 @@ import { Modal } from './Modal'
 import { Alert, Button, Spinner } from './ui'
 import { api, ApiError } from '../lib/api'
 import { formatNaira } from '../lib/money'
-import { allocationLabel, skipLabel } from '../lib/labels'
+import { allocationLabel, notApplicable, skipLabel } from '../lib/labels'
 import type { ExecutionDetail, SplitPreview } from '../lib/types'
 
 export function RunSplitDialog({ onClose }: { onClose: () => void }) {
@@ -108,7 +108,12 @@ export function RunSplitDialog({ onClose }: { onClose: () => void }) {
                     </p>
                   </div>
                   <div className="text-right">
-                    {l.skip_reason ? (
+                    {l.skip_reason && notApplicable(l.skip_reason) ? (
+                      <>
+                        <p className="text-sm font-medium text-slate-500">Not applicable</p>
+                        <p className="text-xs text-slate-500">{skipLabel(l.skip_reason)}</p>
+                      </>
+                    ) : l.skip_reason ? (
                       <>
                         <p className="text-sm font-medium text-amber-700">Skipped</p>
                         <p className="text-xs text-slate-500">

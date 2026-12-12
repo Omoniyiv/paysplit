@@ -128,3 +128,77 @@ func TestStatuses(t *testing.T) {
 		}
 	}
 }
+// ---------- Qualifying-inflow conditions and monthly targets ----------
+
+func TestMinimumInflowCondition(t *testing.T) {
+	bonus := pct("Bonus savings", 1, 5000)
+	bonus.ConditionType, bonus.ConditionMinKobo = "min_amount", 50_000_000 // only inflows of ₦500,000 or more
+
+	lines, allocated := PlanFor([]Rule{bonus}, 20_000_000, 20_000_000, Inflow{AmountKobo: 20_000_000})
+	if lines[0].SkipReason != SkipConditionNotMet || allocated != 0 {
+		t.Fatalf("a ₦200,000 inflow is below the minimum: %+v", lines[0])
+	}
+	lines, allocated = PlanFor([]Rule{bonus}, 60_000_000, 60_000_000, Inflow{AmountKobo: 60_000_000})
+	if lines[0].SkipReason != "" || allocated != 30_000_000 {
+		t.Fatalf("a ₦600,000 inflow qualifies: %+v", lines[0])
+	}
+}
+
+func TestSenderCondition(t *testing.T) {
+	r := fixed("Tithe", 1, 1_000_000, "wallet")
+	r.ConditionType, r.ConditionSender = "sender", "Talent Nation Ltd"
+
+	for _, c := range []struct {
+		sender string
+		ok     bool
+	}{
+		{"TALENT NATION LTD", true},
+		{"Ltd, Talent Nation", true}, // word order and punctuation don't matter
+		{"Talent Nation", false},     // a missing word is a different sender
+		{"Another Company", false},
+		{"", false}, // unknown sender (e.g. Run Now) never qualifies
+	} {
+		lines, _ := PlanFor([]Rule{r}, 5_000_000, 5_000_000, Inflow{AmountKobo: 5_000_000, Sender: c.sender})
+		if got := lines[0].SkipReason == ""; got != c.ok {
+			t.Errorf("sender %q: paid=%v, want %v", c.sender, got, c.ok)
+		}
+	}
+}
+
+func TestMonthlyTargetTopsUpThenRests(t *testing.T) {
+	rent := pct("Rent", 1, 5000) // 50% of each inflow...
+	rent.ExecutionMode, rent.MonthlyTargetKobo = "monthly_target", 30_000_000 // ...until ₦300,000 this month
+
+	rent.AllocatedThisMonthKobo = 0
+	lines, _ := Plan([]Rule{rent}, 40_000_000, 40_000_000)
+	if lines[0].AllocatedKobo != 20_000_000 {
+		t.Fatalf("first inflow: 50%% of ₦400,000 = ₦200,000, got %d", lines[0].AllocatedKobo)
+	}
+
+	rent.AllocatedThisMonthKobo = 20_000_000
+	lines, _ = Plan([]Rule{rent}, 40_000_000, 40_000_000)
+	if lines[0].AllocatedKobo != 10_000_000 {
+		t.Fatalf("second inflow only tops up the remaining ₦100,000, got %d", lines[0].AllocatedKobo)
+	}
+
+	rent.AllocatedThisMonthKobo = 30_000_000
+	lines, _ = Plan([]Rule{rent}, 40_000_000, 40_000_000)
+	if lines[0].SkipReason != SkipMonthlyTargetReached {
+		t.Fatalf("target reached: the rule rests until next month: %+v", lines[0])
+	}
+}
+
+func TestNotApplicableIsNotAFailure(t *testing.T) {
+	r := pct("Bonus", 1, 1000)
+	r.ConditionType, r.ConditionMinKobo = "min_amount", 100_000_000
+	lines, _ := PlanFor([]Rule{r}, 1_000_000, 1_000_000, Inflow{AmountKobo: 1_000_000})
+	if got := ExecutionStatus(lines); got != "skipped" {
+		t.Fatalf("no rule applied: status %s, want skipped (not failed)", got)
+	}
+
+	ok := pct("Savings", 2, 1000)
+	lines, _ = PlanFor([]Rule{r, ok}, 1_000_000, 1_000_000, Inflow{AmountKobo: 1_000_000})
+	if got := ExecutionStatus(lines); got != "successful" {
+		t.Fatalf("one rule paid, one not applicable: status %s, want successful", got)
+	}
+}

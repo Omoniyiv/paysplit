@@ -1,5 +1,3 @@
-
-
 package split
 
 import (
@@ -20,8 +18,16 @@ import (
 )
 
 type Engine struct {
-	Pool   *pgxpool.Pool
-	Mailer email.Sender
+	Pool     *pgxpool.Pool
+	Mailer   email.Sender
+	Timezone string // for "this month" in monthly-target rules
+}
+
+func (e *Engine) tz() string {
+	if e.Timezone == "" {
+		return "UTC"
+	}
+	return e.Timezone
 }
 
 type Outcome struct {
@@ -40,6 +46,7 @@ type runInput struct {
 	idempotencyKey *string
 	baseKobo       int64
 	availableKobo  int64
+	sender         string // payer's name for automatic splits; empty for Run Now
 }
 
 // RunAutomatic splits one confirmed salary payment. Calling it twice for the same payment is harmless.
@@ -50,10 +57,11 @@ func (e *Engine) RunAutomatic(ctx context.Context, paymentID string) (Outcome, e
 	}
 	defer tx.Rollback(ctx)
 
-	var userID string
+	var userID, payer string
 	var amount int64
 	if err := tx.QueryRow(ctx,
-		`SELECT user_id, amount_kobo FROM salary_payments WHERE id = $1`, paymentID).Scan(&userID, &amount); err != nil {
+		`SELECT user_id, amount_kobo, COALESCE(payer_name, '') FROM salary_payments WHERE id = $1`, paymentID,
+	).Scan(&userID, &amount, &payer); err != nil {
 		return Outcome{}, fmt.Errorf("load salary payment: %w", err)
 	}
 
@@ -84,6 +92,7 @@ func (e *Engine) RunAutomatic(ctx context.Context, paymentID string) (Outcome, e
 	in.trigger = "automatic"
 	in.paymentID = &paymentID
 	in.baseKobo = amount
+	in.sender = payer
 	// Only this salary is split automatically; older leftovers stay put (PRD FR-19).
 	in.availableKobo = min(amount, max(balance, 0))
 
@@ -121,7 +130,7 @@ func (e *Engine) execute(ctx context.Context, tx pgx.Tx, in runInput) (Outcome, 
 	if in.kycStatus != "approved" {
 		return recordSkipped(ctx, tx, in, "Identity verification is not approved, so no money was moved.")
 	}
-	rules, err := loadActiveRules(ctx, tx, in.userID)
+	rules, err := loadActiveRules(ctx, tx, in.userID, e.tz())
 	if err != nil {
 		return Outcome{}, nil, err
 	}
@@ -132,7 +141,8 @@ func (e *Engine) execute(ctx context.Context, tx pgx.Tx, in runInput) (Outcome, 
 		return recordSkipped(ctx, tx, in, "There was no unallocated salary to split.")
 	}
 
-	lines, allocated := Plan(rules, in.baseKobo, in.availableKobo)
+	// For an automatic split the inflow is the salary payment; for Run Now it's the balance being split.
+	lines, allocated := PlanFor(rules, in.baseKobo, in.availableKobo, Inflow{AmountKobo: in.baseKobo, Sender: in.sender})
 	status := ExecutionStatus(lines)
 
 	var execID string
@@ -255,9 +265,9 @@ func recordLine(ctx context.Context, tx pgx.Tx, in runInput, execID, payoutsID s
 	return nil
 }
 
-// loadActiveRules reads the user's active rules whose destination still exists.
-// loadActiveRules reads the user's active rules whose destination still exists.
-func loadActiveRules(ctx context.Context, q queryer, userID string) ([]Rule, error) {
+// loadActiveRules reads the user's active rules whose destination still exists,
+// with what each rule already received this month (for monthly targets).
+func loadActiveRules(ctx context.Context, q queryer, userID, tz string) ([]Rule, error) {
 	rows, err := q.Query(ctx,
 		`SELECT r.id, r.name, r.priority, r.created_at, r.method,
 		        COALESCE(r.amount_kobo, 0), COALESCE(r.percentage_bps, 0),
@@ -265,12 +275,17 @@ func loadActiveRules(ctx context.Context, q queryer, userID string) ([]Rule, err
 		        COALESCE(r.wallet_id::text, ''), COALESCE(r.beneficiary_id::text, ''),
 		        COALESCE(w.name, b.name), COALESCE(w.ledger_account_id::text, ''),
 		        COALESCE(b.bank_code, ''), COALESCE(b.bank_name, ''), COALESCE(b.account_number, ''),
-		        COALESCE(b.account_name, ''), COALESCE(b.narration, '')
+		        COALESCE(b.account_name, ''), COALESCE(b.narration, ''),
+		        r.condition_type, COALESCE(r.condition_min_kobo, 0), COALESCE(r.condition_sender, ''),
+		        r.execution_mode, COALESCE(r.monthly_target_kobo, 0),
+		        COALESCE((SELECT SUM(a.allocated_kobo) FROM split_allocations a
+		                   WHERE a.rule_id = r.id AND a.status IN ('successful', 'pending')
+		                     AND a.created_at >= (date_trunc('month', now() AT TIME ZONE $2) AT TIME ZONE $2)), 0)::bigint
 		   FROM split_rules r
 		   LEFT JOIN wallets w       ON w.id = r.wallet_id AND w.archived_at IS NULL
 		   LEFT JOIN beneficiaries b ON b.id = r.beneficiary_id AND b.archived_at IS NULL
 		  WHERE r.user_id = $1 AND r.status = 'active' AND r.archived_at IS NULL
-		    AND (w.id IS NOT NULL OR b.id IS NOT NULL)`, userID)
+		    AND (w.id IS NOT NULL OR b.id IS NOT NULL)`, userID, tz)
 	if err != nil {
 		return nil, fmt.Errorf("load rules: %w", err)
 	}
@@ -283,7 +298,9 @@ func loadActiveRules(ctx context.Context, q queryer, userID string) ([]Rule, err
 		var bps int32
 		if err := rows.Scan(&r.ID, &r.Name, &priority, &r.CreatedAt, &r.Method, &r.AmountKobo, &bps,
 			&r.DestinationType, &r.WalletID, &r.BeneficiaryID, &r.DestinationName, &r.WalletLedgerID,
-			&r.BankCode, &r.BankName, &r.AccountNumber, &r.AccountName, &r.Narration); err != nil {
+			&r.BankCode, &r.BankName, &r.AccountNumber, &r.AccountName, &r.Narration,
+			&r.ConditionType, &r.ConditionMinKobo, &r.ConditionSender,
+			&r.ExecutionMode, &r.MonthlyTargetKobo, &r.AllocatedThisMonthKobo); err != nil {
 			return nil, fmt.Errorf("scan rule: %w", err)
 		}
 		r.Priority = int(priority)

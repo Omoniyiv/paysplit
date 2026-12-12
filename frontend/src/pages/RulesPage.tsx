@@ -6,8 +6,8 @@ import { Modal } from '../components/Modal'
 import { RuleForm } from '../components/RuleForm'
 import { api } from '../lib/api'
 import { formatBps, formatDateTime, formatNaira, koboToInput, parseNaira } from '../lib/money'
-import { skipLabel } from '../lib/labels'
-import { planSplit } from '../lib/plan'
+import { notApplicable, skipLabel } from '../lib/labels'
+import { conditionLabel, modeLabel, planSplit } from '../lib/plan'
 import type { Beneficiary, Insights, Rule, Wallet } from '../lib/types'
 
 // One colour per rule in the allocation bar (cycled if there are more rules than colours).
@@ -157,7 +157,11 @@ export default function RulesPage() {
               <li key={l.rule.id} className="flex items-center gap-2">
                 <span className={`size-2.5 rounded-full ${colourOf(l.rule.id)}`} aria-hidden="true" />
                 {l.rule.name}
-                {l.skip ? (
+                {l.skip === 'condition_not_met' && l.rule.condition_type === 'sender' ? (
+                  <span className="text-xs text-slate-500">(only for payments from {l.rule.condition_sender})</span>
+                ) : l.skip && notApplicable(l.skip) ? (
+                  <span className="text-xs text-slate-500">({skipLabel(l.skip)})</span>
+                ) : l.skip ? (
                   <span className="text-xs text-amber-700">({skipLabel(l.skip)}, needs {formatNaira(l.requestedKobo)})</span>
                 ) : (
                   <span className="text-xs text-slate-500">{formatNaira(l.allocatedKobo)}</span>
@@ -233,6 +237,8 @@ export default function RulesPage() {
                     <th scope="col" className="py-2 pr-4 font-medium">Rule Name</th>
                     <th scope="col" className="py-2 pr-4 font-medium">Destination</th>
                     <th scope="col" className="py-2 pr-4 font-medium">Method</th>
+                    <th scope="col" className="py-2 pr-4 font-medium">Condition</th>
+                    <th scope="col" className="py-2 pr-4 font-medium">Mode</th>
                     <th scope="col" className="py-2 pr-4 font-medium">Date Created</th>
                     <th scope="col" className="py-2 pr-4 text-right font-medium">Allocated This Month</th>
                     <th scope="col" className="py-2 text-right font-medium">Action</th>
@@ -256,6 +262,15 @@ export default function RulesPage() {
                           {r.destination_name} <span className="text-slate-500">({r.destination_type === 'wallet' ? 'wallet' : 'bank transfer'})</span>
                         </td>
                         <td className="py-3 pr-4 font-medium">{ruleValue(r)}</td>
+                        <td className="py-3 pr-4 text-slate-700">{conditionLabel(r, formatNaira)}</td>
+                        <td className="py-3 pr-4 text-slate-700">
+                          {modeLabel(r, formatNaira)}
+                          {r.execution_mode === 'monthly_target' && r.monthly_target_kobo ? (
+                            <span className="block text-xs text-slate-500">
+                              {Math.min(100, Math.round(((r.allocated_this_month_kobo ?? 0) / r.monthly_target_kobo) * 100))}% reached
+                            </span>
+                          ) : null}
+                        </td>
                         <td className="whitespace-nowrap py-3 pr-4 text-slate-600">{formatDateTime(r.created_at)}</td>
                         <td className="py-3 pr-4 text-right font-medium">{formatNaira(r.allocated_this_month_kobo ?? 0)}</td>
                         <td className="py-3">

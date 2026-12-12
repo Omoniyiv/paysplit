@@ -103,7 +103,7 @@ func main() {
 
 	salaryReceiver := &salary.Receiver{Pool: pool, Mailer: mailer}
 
-	splitEngine := &split.Engine{Pool: pool, Mailer: mailer}
+	splitEngine := &split.Engine{Pool: pool, Mailer: mailer, Timezone: cfg.AppTimezone}
 	splitEngine.StartSweeper(context.Background(), time.Minute)
 
 	splitHandler := &split.Handler{Engine: splitEngine}

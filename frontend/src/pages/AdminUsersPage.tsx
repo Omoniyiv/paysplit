@@ -202,6 +202,7 @@ export default function AdminUsersPage() {
 function PaySalaryDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
   const queryClient = useQueryClient()
   const [amount, setAmount] = useState(koboToInput(user.last_salary_kobo ?? 60000000))
+  const [payer, setPayer] = useState('')
   const [localError, setLocalError] = useState('')
   const [key] = useState(() => crypto.randomUUID()) // the tally stick for this window
 
@@ -210,6 +211,7 @@ function PaySalaryDialog({ user, onClose }: { user: AdminUser; onClose: () => vo
       api.post<{ payment_id: string; duplicate: boolean; amount_kobo: number }>(`/admin/users/${user.id}/pay-salary`, {
         amount_kobo: kobo,
         idempotency_key: key,
+        payer_name: payer.trim(),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-overview'] })
@@ -258,6 +260,15 @@ function PaySalaryDialog({ user, onClose }: { user: AdminUser; onClose: () => vo
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           error={localError || error?.fields.amount_kobo}
+        />
+        <TextField
+          label="Sender name (optional)"
+          placeholder="e.g Talent Nation Ltd"
+          maxLength={100}
+          value={payer}
+          onChange={(e) => setPayer(e.target.value)}
+          error={error?.fields.payer_name}
+          hint="Who the payment appears to come from. Use it to test rules that only apply to a specific sender."
         />
         <p className="text-sm text-slate-500">
           Into {user.salary_bank_name} {user.salary_account_masked}

@@ -1,5 +1,3 @@
-
-
 package payments
 
 import (
@@ -35,6 +33,10 @@ func (m *Monnify) ParseWebhook(headers http.Header, body []byte) (Event, error) 
 			Destination struct {
 				AccountNumber string `json:"accountNumber"`
 			} `json:"destinationAccountInformation"`
+			// Who paid: Monnify lists the source account(s); the first one's name is the sender.
+			Sources []struct {
+				AccountName string `json:"accountName"`
+			} `json:"paymentSourceInformation"`
 		} `json:"eventData"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
@@ -59,8 +61,14 @@ func (m *Monnify) ParseWebhook(headers http.Header, body []byte) (Event, error) 
 		}
 	}
 
+	payer := ""
+	if len(d.Sources) > 0 {
+		payer = strings.TrimSpace(d.Sources[0].AccountName)
+	}
+
 	return Event{
 		Kind:              EventPayInSucceeded,
+		PayerName:         payer,
 		ProviderReference: d.TransactionReference,
 		AccountReference:  d.Product.Reference,
 		AccountNumber:     d.Destination.AccountNumber,

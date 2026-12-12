@@ -226,6 +226,7 @@ const maxSalaryKobo = 100_000_000_00 // ₦100,000,000
 type payRequest struct {
 	AmountKobo     int64  `json:"amount_kobo"`
 	IdempotencyKey string `json:"idempotency_key"`
+	PayerName      string `json:"payer_name"` // optional: who "sent" it, to test sender-based rules
 }
 
 // PaySalary records a SANDBOX salary for a user through the same path a real provider payment takes.
@@ -255,6 +256,10 @@ func (h *Handler) PaySalary(w http.ResponseWriter, r *http.Request) {
 	}
 	if !keyPattern.MatchString(req.IdempotencyKey) {
 		errs["idempotency_key"] = "A valid idempotency key is required."
+	}
+	req.PayerName = strings.TrimSpace(req.PayerName)
+	if len(req.PayerName) > 100 {
+		errs["payer_name"] = "Sender name can be up to 100 characters."
 	}
 	if len(errs) > 0 {
 		httpx.WriteValidation(w, errs)
@@ -286,6 +291,7 @@ func (h *Handler) PaySalary(w http.ResponseWriter, r *http.Request) {
 		AmountKobo:        req.AmountKobo,
 		SettledKobo:       req.AmountKobo,
 		Currency:          "NGN",
+		PayerName:         req.PayerName,
 	}
 	res, err := h.Salary.RecordPayIn(ctx, provider, evt, true)
 	if err != nil {

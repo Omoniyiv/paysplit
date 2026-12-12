@@ -4,6 +4,13 @@ import type { AllocationView } from './types'
 const SKIP: Record<string, string> = {
   insufficient_funds: 'Not enough left',
   amount_too_small: 'Amount too small',
+  condition_not_met: 'Condition not met',
+  monthly_target_reached: 'Monthly target reached',
+}
+
+// Reasons that mean "this rule didn't apply", not "something went wrong".
+export function notApplicable(reason: string | null | undefined) {
+  return reason === 'condition_not_met' || reason === 'monthly_target_reached'
 }
 
 export function skipLabel(reason: string | null | undefined) {

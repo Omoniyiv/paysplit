@@ -1,6 +1,3 @@
-
-
-
 package payments
 
 import (
@@ -47,7 +44,6 @@ type Provider interface {
 	AuthorizeTransfer(ctx context.Context, reference, otp string) (TransferResult, error)
 
 	ResendTransferOTP(ctx context.Context, reference string) error
-
 }
 
 // ErrProviderUnavailable: no answer (network, outage, rate limit). Safe to try again later.
@@ -56,14 +52,13 @@ var ErrProviderUnavailable = errors.New("payments: provider unavailable")
 // ProviderError: a clear "no" from the provider, with its reason.
 type ProviderError struct {
 	Status  int
-	Code	string
+	Code    string
 	Message string
 }
 
 func (e *ProviderError) Error() string {
 	return fmt.Sprintf("payments: provider refused (%d): %s", e.Status, e.Message)
 }
-
 
 // EventKind says what a provider's webhook means in PaySplit's terms.
 type EventKind string
@@ -82,19 +77,17 @@ type Event struct {
 	AmountKobo        int64 // what the payer sent
 	SettledKobo       int64 // what reached us after the provider's fee
 	Currency          string
+	PayerName         string // the sender's account name, when the provider tells us (for sender conditions)
 }
 
 // ErrInvalidSignature means the webhook did not come from the provider. Never act on it.
 var ErrInvalidSignature = errors.New("payments: webhook signature is invalid")
-
-
 
 // PayInStatus is the provider's own record of a payment: the source of truth.
 type PayInStatus struct {
 	Paid       bool
 	AmountKobo int64
 }
-
 
 // ---------- Transfers (money out) ----------
 
@@ -131,4 +124,3 @@ var ErrDuplicateReference = errors.New("payments: transfer reference already use
 func KoboToNaira(kobo int64) string {
 	return fmt.Sprintf("%d.%02d", kobo/100, kobo%100)
 }
-

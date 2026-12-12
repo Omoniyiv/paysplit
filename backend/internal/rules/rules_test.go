@@ -45,3 +45,54 @@ func TestFormatBps(t *testing.T) {
 		}
 	}
 }
+
+func str(v string) *string { return &v }
+
+func TestConditionAndModeValidate(t *testing.T) {
+	base := func() valueInput {
+		return valueInput{Name: "Rent", Method: "percentage", PercentageBps: i32(2000), Priority: 1}
+	}
+
+	t.Run("defaults: every inflow, as money comes in", func(t *testing.T) {
+		in := base()
+		in.ConditionMinKobo, in.MonthlyTargetKobo = i64(5), i64(5) // stray values are cleared
+		errs := map[string]string{}
+		in.validate(errs)
+		if len(errs) != 0 || in.ConditionType != "any" || in.ExecutionMode != "per_inflow" ||
+			in.ConditionMinKobo != nil || in.MonthlyTargetKobo != nil {
+			t.Fatalf("not defaulted/cleaned: %+v %v", in, errs)
+		}
+	})
+
+	for _, tc := range []struct {
+		name    string
+		edit    func(*valueInput)
+		wantErr string
+	}{
+		{"minimum needs an amount", func(v *valueInput) { v.ConditionType = "min_amount" }, "condition_min_kobo"},
+		{"sender needs a name", func(v *valueInput) { v.ConditionType, v.ConditionSender = "sender", str(" ") }, "condition_sender"},
+		{"monthly target needs an amount", func(v *valueInput) { v.ExecutionMode = "monthly_target" }, "monthly_target_kobo"},
+		{"unknown condition", func(v *valueInput) { v.ConditionType = "sometimes" }, "condition_type"},
+		{"unknown mode", func(v *valueInput) { v.ExecutionMode = "weekly" }, "execution_mode"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := base()
+			tc.edit(&in)
+			errs := map[string]string{}
+			in.validate(errs)
+			if errs[tc.wantErr] == "" {
+				t.Fatalf("expected an error for %s, got %v", tc.wantErr, errs)
+			}
+		})
+	}
+
+	t.Run("sender name is trimmed and the minimum is dropped", func(t *testing.T) {
+		in := base()
+		in.ConditionType, in.ConditionSender, in.ConditionMinKobo = "SENDER", str("  Talent Nation Ltd "), i64(100)
+		errs := map[string]string{}
+		in.validate(errs)
+		if len(errs) != 0 || *in.ConditionSender != "Talent Nation Ltd" || in.ConditionMinKobo != nil {
+			t.Fatalf("not cleaned: %+v %v", in, errs)
+		}
+	})
+}

@@ -48,8 +48,9 @@ func TestSendTransferWaitingForOTP(t *testing.T) {
 
 func TestTransferStatusSuccess(t *testing.T) {
 	m := fakeMonnifyTransfers(t, map[string]http.HandlerFunc{
-		"GET /api/v2/disbursements/transfer-status/{ref}": reply(200, `{"requestSuccessful":true,"responseBody":{
-			"reference":"PSabc","transactionStatus":"SUCCESS","fee":35.00,
+		// Monnify's documented single-transfer status endpoint (GET .../single/summary?reference=...).
+		"GET /api/v2/disbursements/single/summary": reply(200, `{"requestSuccessful":true,"responseBody":{
+			"reference":"PSabc","status":"SUCCESS","fee":35.00,
 			"transactionReference":"MFDS123"}}`),
 	})
 	res, err := m.TransferStatus(context.Background(), "PSabc")
@@ -73,7 +74,7 @@ func TestDuplicateReferenceIsRecognised(t *testing.T) {
 
 func TestUnknownReferenceIsNotFoundNotFailed(t *testing.T) {
 	m := fakeMonnifyTransfers(t, map[string]http.HandlerFunc{
-		"GET /api/v2/disbursements/transfer-status/{ref}": reply(404, `{"requestSuccessful":false,
+		"GET /api/v2/disbursements/single/summary": reply(404, `{"requestSuccessful":false,
 			"responseMessage":"Transaction not found"}`),
 	})
 	res, err := m.TransferStatus(context.Background(), "PSnever")

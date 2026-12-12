@@ -1,5 +1,3 @@
-
-
 package salary
 
 import (
@@ -84,12 +82,12 @@ func (rc *Receiver) RecordPayIn(ctx context.Context, provider string, evt paymen
 	err = tx.QueryRow(ctx,
 		`INSERT INTO salary_payments
 		   (user_id, salary_account_id, provider, provider_reference, account_number,
-		    amount_kobo, settled_kobo, currency, simulated)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, 'NGN', $8)
+		    amount_kobo, settled_kobo, currency, simulated, payer_name)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, 'NGN', $8, NULLIF($9, ''))
 		 ON CONFLICT (provider, provider_reference) DO NOTHING
 		 RETURNING id`,
 		userID, accountID, provider, evt.ProviderReference, evt.AccountNumber,
-		evt.AmountKobo, evt.SettledKobo, simulated,
+		evt.AmountKobo, evt.SettledKobo, simulated, evt.PayerName,
 	).Scan(&paymentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PayInResult{UserID: userID, Duplicate: true}, nil

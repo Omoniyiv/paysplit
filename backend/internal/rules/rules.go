@@ -38,6 +38,11 @@ type Rule struct {
 	Priority            int16     `json:"priority"`
 	Status              string    `json:"status"`
 	CreatedAt           time.Time `json:"created_at"`
+	ConditionType       string    `json:"condition_type"`
+	ConditionMinKobo    *int64    `json:"condition_min_kobo"`
+	ConditionSender     *string   `json:"condition_sender"`
+	ExecutionMode       string    `json:"execution_mode"`
+	MonthlyTargetKobo   *int64    `json:"monthly_target_kobo"`
 	// Only filled in by List: money this rule moved since the 1st of this month.
 	AllocatedThisMonth *int64 `json:"allocated_this_month_kobo,omitempty"`
 }
@@ -48,7 +53,8 @@ SELECT r.id, r.name,
        CASE WHEN r.wallet_id IS NOT NULL THEN 'wallet' ELSE 'beneficiary' END,
        COALESCE(r.wallet_id, r.beneficiary_id),
        COALESCE(w.name, b.name), COALESCE(w.category, b.category),
-       r.method, r.amount_kobo, r.percentage_bps, r.priority, r.status, r.created_at
+       r.method, r.amount_kobo, r.percentage_bps, r.priority, r.status, r.created_at,
+       r.condition_type, r.condition_min_kobo, r.condition_sender, r.execution_mode, r.monthly_target_kobo
   FROM split_rules r
   LEFT JOIN wallets w       ON w.id = r.wallet_id
   LEFT JOIN beneficiaries b ON b.id = r.beneficiary_id
@@ -59,7 +65,8 @@ type scanner interface{ Scan(dest ...any) error }
 func scanRule(s scanner) (Rule, error) {
 	var r Rule
 	err := s.Scan(&r.ID, &r.Name, &r.DestinationType, &r.DestinationID, &r.DestinationName,
-		&r.DestinationCategory, &r.Method, &r.AmountKobo, &r.PercentageBps, &r.Priority, &r.Status, &r.CreatedAt)
+		&r.DestinationCategory, &r.Method, &r.AmountKobo, &r.PercentageBps, &r.Priority, &r.Status, &r.CreatedAt,
+		&r.ConditionType, &r.ConditionMinKobo, &r.ConditionSender, &r.ExecutionMode, &r.MonthlyTargetKobo)
 	return r, err
 }
 
@@ -71,6 +78,13 @@ type valueInput struct {
 	AmountKobo    *int64 `json:"amount_kobo"`
 	PercentageBps *int32 `json:"percentage_bps"`
 	Priority      int    `json:"priority"`
+
+	// Figma "Create Split Rule": when the rule applies, and how often.
+	ConditionType     string  `json:"condition_type"` // any | min_amount | sender
+	ConditionMinKobo  *int64  `json:"condition_min_kobo"`
+	ConditionSender   *string `json:"condition_sender"`
+	ExecutionMode     string  `json:"execution_mode"` // per_inflow | monthly_target
+	MonthlyTargetKobo *int64  `json:"monthly_target_kobo"`
 }
 
 func (in *valueInput) validate(errs map[string]string) {
@@ -95,6 +109,42 @@ func (in *valueInput) validate(errs map[string]string) {
 	}
 	if in.Priority < 1 || in.Priority > 10 {
 		errs["priority"] = "Priority must be between 1 (first) and 10 (last)."
+	}
+
+	// Each choice keeps exactly the value it needs; anything else is cleared (the database checks this too).
+	in.ConditionType = strings.ToLower(strings.TrimSpace(in.ConditionType))
+	switch in.ConditionType {
+	case "", "any":
+		in.ConditionType, in.ConditionMinKobo, in.ConditionSender = "any", nil, nil
+	case "min_amount":
+		in.ConditionSender = nil
+		if in.ConditionMinKobo == nil || *in.ConditionMinKobo <= 0 {
+			errs["condition_min_kobo"] = "Enter the minimum inflow amount."
+		}
+	case "sender":
+		in.ConditionMinKobo = nil
+		name := ""
+		if in.ConditionSender != nil {
+			name = strings.TrimSpace(*in.ConditionSender)
+		}
+		if utf8.RuneCountInString(name) < 2 || utf8.RuneCountInString(name) > 100 {
+			errs["condition_sender"] = "Enter the sender's name as it appears on their bank account."
+		}
+		in.ConditionSender = &name
+	default:
+		errs["condition_type"] = "Choose when this rule should apply."
+	}
+
+	in.ExecutionMode = strings.ToLower(strings.TrimSpace(in.ExecutionMode))
+	switch in.ExecutionMode {
+	case "", "per_inflow":
+		in.ExecutionMode, in.MonthlyTargetKobo = "per_inflow", nil
+	case "monthly_target":
+		if in.MonthlyTargetKobo == nil || *in.MonthlyTargetKobo <= 0 {
+			errs["monthly_target_kobo"] = "Enter the monthly allocation amount."
+		}
+	default:
+		errs["execution_mode"] = "Choose how this rule runs."
 	}
 }
 
@@ -259,9 +309,11 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 	var id string
 	err := h.Pool.QueryRow(ctx,
-		`INSERT INTO split_rules (user_id, name, wallet_id, beneficiary_id, method, amount_kobo, percentage_bps, priority)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+		`INSERT INTO split_rules (user_id, name, wallet_id, beneficiary_id, method, amount_kobo, percentage_bps, priority,
+		                          condition_type, condition_min_kobo, condition_sender, execution_mode, monthly_target_kobo)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
 		user.ID, in.Name, walletID, beneficiaryID, in.Method, in.AmountKobo, in.PercentageBps, in.Priority,
+		in.ConditionType, in.ConditionMinKobo, in.ConditionSender, in.ExecutionMode, in.MonthlyTargetKobo,
 	).Scan(&id)
 	if isUniqueViolation(err) {
 		httpx.WriteError(w, http.StatusConflict, "rule_exists",
@@ -312,9 +364,11 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := tx.Exec(ctx,
 		`UPDATE split_rules SET name = $2, method = $3, amount_kobo = $4, percentage_bps = $5,
-		        priority = $6, updated_at = now()
+		        priority = $6, condition_type = $7, condition_min_kobo = $8, condition_sender = $9,
+		        execution_mode = $10, monthly_target_kobo = $11, updated_at = now()
 		  WHERE id = $1`,
-		id, in.Name, in.Method, in.AmountKobo, in.PercentageBps, in.Priority); err != nil {
+		id, in.Name, in.Method, in.AmountKobo, in.PercentageBps, in.Priority,
+		in.ConditionType, in.ConditionMinKobo, in.ConditionSender, in.ExecutionMode, in.MonthlyTargetKobo); err != nil {
 		internalError(w, "update rule", err)
 		return
 	}

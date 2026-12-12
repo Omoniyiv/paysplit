@@ -76,3 +76,23 @@ func TestNairaToKobo(t *testing.T) {
 		}
 	}
 }
+
+// The sender's name comes from Monnify's paymentSourceInformation (used by "only from this sender" rules).
+func TestParseWebhookReadsPayerName(t *testing.T) {
+	m := NewMonnify("http://unused", "key", "secret", "contract-1")
+	body := `{"eventType":"SUCCESSFUL_TRANSACTION","eventData":{
+  "product":{"type":"RESERVED_ACCOUNT","reference":"user-1"},
+  "transactionReference":"MNFY|04|20261212|000200","paymentStatus":"PAID",
+  "amountPaid":600000,"settlementAmount":"600000.00","currency":"NGN",
+  "paymentSourceInformation":[{"bankCode":"058","amountPaid":600000,"accountName":" TALENT NATION LTD ","accountNumber":"0123456789"}],
+  "destinationAccountInformation":{"bankCode":"035","bankName":"Wema bank","accountNumber":"3394319619"}}}`
+	h := http.Header{}
+	h.Set("monnify-signature", seal(body, "secret"))
+	evt, err := m.ParseWebhook(h, []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if evt.PayerName != "TALENT NATION LTD" {
+		t.Fatalf("payer name %q, want TALENT NATION LTD", evt.PayerName)
+	}
+}

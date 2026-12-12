@@ -393,7 +393,10 @@ func recomputeExecution(ctx context.Context, tx pgx.Tx, executionID string) erro
 		  FROM (SELECT COALESCE(SUM(allocated_kobo) FILTER (WHERE status IN ('successful','pending')), 0) AS allocated,
 		               count(*) FILTER (WHERE status = 'pending')                AS pending,
 		               count(*) FILTER (WHERE status = 'successful')             AS ok,
-		               count(*) FILTER (WHERE status IN ('failed','skipped'))    AS bad
+		               -- skipped because the rule didn't apply (condition, monthly target) is not "bad"
+		               count(*) FILTER (WHERE status = 'failed'
+		                                   OR (status = 'skipped' AND COALESCE(skip_reason, '') NOT IN
+		                                       ('condition_not_met', 'monthly_target_reached'))) AS bad
 		          FROM split_allocations WHERE execution_id = $1) s
 		 WHERE e.id = $1 AND e.status <> 'skipped'`, executionID)
 	return err

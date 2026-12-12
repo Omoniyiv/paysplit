@@ -224,7 +224,7 @@ docs/BUILD_NOTES.md   (this file)
 | POST | `/api/splits/run` | KYC-approved | Run Now (idempotent) |
 | GET | `/api/activity`, `/api/activity/export`, `/api/insights` | user | unified activity, CSV, monthly totals |
 | GET | `/api/admin/overview`, `/api/admin/users`, `/api/admin/transfers` | admin | admin screens |
-| POST | `/api/admin/users/{id}/pay-salary` | admin, sandbox only | simulated salary |
+| POST | `/api/admin/users/{id}/pay-salary` | admin, sandbox only | simulated salary (optional `payer_name`) |
 | POST | `/api/admin/transfers/{id}/authorize`, `/resend-otp` | admin | OTP approval |
 
 ---
@@ -341,12 +341,7 @@ Each step lists **what**, **why**, **files**, and **how it was tested**.
   The month starts at local midnight on the 1st (`APP_TIMEZONE`).
   - Wallet moves count when `successful`; bank transfers count while `pending`. A failed transfer's
     allocation is set back to 0 by the worker, so it drops out by itself.
-- **Not built from this Figma window (needs a decision):**
-  - **Qualifying-inflow condition** (every inflow / only inflows above a minimum / only from a named sender).
-  - **Execution mode** (as money comes in / a monthly target).
-
-  Both change **which money a rule applies to** inside the split engine, so they need engine changes, new
-  columns and tests. The sender condition also needs the payer's name from Monnify's webhook.
+- **Condition and execution mode:** not built in R1; built in **R2** below.
 - **Icon buttons and accessibility:** each icon has an `aria-label` that names the rule ("Pause Mama"),
   so a screen reader doesn't just hear "button, button, button".
 - **Research:** "N+1 query problem", "SQL GROUP BY", "accessible icon buttons aria-label".
@@ -412,6 +407,76 @@ After getting access to all eight "My Wallet" frames, the rest was built:
   `mutate({ body, next })`, and `onSuccess(data, variables)` reads it back. That's more reliable than setting
   state just before `mutate`.
 
+### R2 Split rule conditions and execution mode (Figma: Create Split Rule)
+
+**What the Figma window asks for.** Besides the destination and the amount, each rule has two more choices:
+
+| Choice | Options | What it means |
+|---|---|---|
+| Qualifying-Inflow Condition | Every eligible inflow / Inflow above a minimum / Inflow from a specific sender | **Which payments** the rule runs on |
+| Execution Mode | As money comes in / Monthly target | **How much in total** the rule may take in a month |
+
+**Village picture.** Mama's basket gets yams from *every* harvest (every inflow). The school-fees basket only
+gets yams when the harvest is *bigger than 50 tubers* (minimum). The church basket only gets yams that came
+*from the farm on the hill* (specific sender). And the new-roof basket keeps taking its share each harvest only
+*until it has 300 tubers for this moon*, then it stops until the next moon (monthly target).
+
+**Where the logic lives.** All of it is in the pure function `split.PlanFor(rules, base, available, inflow)`
+in `backend/internal/split/plan.go`. "Pure" means it only does arithmetic on what it's given: no database,
+no clock. That's why it can be tested in milliseconds (`plan_test.go`, 13 tests).
+
+For each rule, in priority order:
+1. **Condition.** If the inflow doesn't qualify, skip with `condition_not_met`.
+2. **Monthly target.** `left = target − already allocated this month`. If `left ≤ 0`, skip with
+   `monthly_target_reached`; otherwise the rule asks for **at most** `left`.
+3. **The usual fit check** (R1): not enough money left means skip with `insufficient_funds`, never part-pay.
+
+**"Not applicable" is not "failed".** A rule that didn't qualify did nothing wrong. So those two skip reasons
+are counted separately: if *nothing* applied, the split run's status is `skipped` (grey), not `failed` (red).
+The transfer worker's status recount (`transfers/worker.go`) ignores them too.
+
+**Where the sender's name comes from.** Monnify's webhook includes `paymentSourceInformation[0].accountName`.
+`payments/monnify_webhook.go` reads it into `Event.PayerName`; `salary/payins.go` stores it in
+`salary_payments.payer_name`; the engine passes it to `PlanFor`. Names are compared by `SameName`: lowercase,
+punctuation removed, word order ignored. For sandbox testing, the admin **Pay salary** window now has an
+optional **Sender name** field.
+
+**"This month" is in Lagos time.** The engine gets `Timezone: cfg.AppTimezone`, so a month starts at local midnight on
+the 1st, the same as the "Allocated this month" column.
+
+**Files changed:**
+- Migration `00014_rule_conditions.sql`: five new columns on `split_rules` + `payer_name` on `salary_payments`.
+  The CHECK constraints make sure each choice carries exactly the value it needs (e.g. `min_amount` must have
+  `condition_min_kobo`, `any` must not).
+- `rules/rules.go`: new JSON fields, validation (defaults `any` / `per_inflow`; stray values cleared), SQL.
+  Tests in `rules_test.go`.
+- `split/plan.go`, `engine.go`, `manual.go`, `plan_test.go`; `transfers/worker.go`; `payments/*` (payer name,
+  plus the transfer-status test now uses the documented `single/summary` route); `salary/payins.go`;
+  `admin/admin.go` (`payer_name`); `main.go` (engine timezone).
+- Frontend: `RuleForm.tsx` rebuilt to the Figma layout (Rule Name + Priority side by side, destination cards,
+  wallet balances in the list, Fix Amount / Percentage switch, Condition and Mode with their extra fields);
+  `lib/plan.ts` mirrors `PlanFor`; `lib/labels.ts` (new skip labels, `notApplicable`); `RulesPage.tsx`
+  (Condition and Mode columns, "% reached" for monthly targets); `RunSplitDialog.tsx` ("Not applicable");
+  `AdminUsersPage.tsx` (Sender name).
+
+**One button: "Activate Split Rule".** Figma has a single button. The form creates the rule (draft), then
+activates it. If activation is refused (for example, percentages would pass 100%), the rule stays a **draft**
+and the window says why, so nothing is lost. Editing a rule shows **Save changes** instead.
+
+**Why the preview on the Rules page can't check senders.** The baseline preview has no real payment, so
+there's no sender. Sender rules show "(only for payments from …)" there instead of an amount.
+
+**How to test:**
+1. Create a rule with *Inflow above a minimum* = ₦1,000,000. Pay a ₦600,000 salary from Admin → the rule shows
+   *Not applicable · Condition not met* in the split detail.
+2. Create a rule with *Monthly target* = ₦50,000 at 10%. Pay ₦600,000 twice: the first time it takes ₦50,000
+   (capped from ₦60,000), the second time *Monthly target reached*.
+3. Create a rule *From a specific sender* = "Talent Nation Ltd". Pay salary with Sender name "talent nation, ltd"
+   → it runs. Pay with no sender name → it's skipped.
+
+**Research:** "pure functions unit testing", "PostgreSQL CHECK constraint", "Monnify webhook
+paymentSourceInformation", "time zones month boundary".
+
 ---
 
 ## 7. Decisions, trade-offs and known gaps
@@ -430,7 +495,7 @@ After getting access to all eight "My Wallet" frames, the rest was built:
   value (first and last digits), because the full number is never stored.
 - **Email sender.** Brevo with a Gmail sender works for testing; a custom domain is needed for good deliverability.
 - **Sign-up differs from Figma:** password and confirm-password were added (PRD FR-01).
-- **Split rule conditions and execution mode** from the Figma Add Rule window are not built (see R1).
+- **Sender names are matched by words, not exactly** (R2): "TALENT NATION LTD" = "Talent Nation, Ltd". A name with an extra word ("Talent Nation Limited") does not match; the user must type the name the bank shows.
 - **Admin login:** "Remember for 30 days" and "Forgot password" from Figma are not built (no fake controls).
 - **Not built yet (planned):** see the gap table in the conversation and the next steps below.
 

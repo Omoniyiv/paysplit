@@ -139,6 +139,11 @@ export type Rule = {
   status: 'draft' | 'active' | 'paused'
   created_at: string
   allocated_this_month_kobo?: number
+  condition_type: 'any' | 'min_amount' | 'sender'
+  condition_min_kobo: number | null
+  condition_sender: string | null
+  execution_mode: 'per_inflow' | 'monthly_target'
+  monthly_target_kobo: number | null
 }
 
 
