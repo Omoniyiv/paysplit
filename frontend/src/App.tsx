@@ -1,13 +1,25 @@
 
 
-import { Route, Routes, Link } from 'react-router'
+
+import { Link, Route, Routes } from 'react-router'
 import { RequireAuth } from './components/RequireAuth'
+import { AppLayout } from './components/AppLayout'
 import Landing from './pages/Landing'
 import LoginPage from './pages/Login'
 import SignupPage from './pages/Signup'
 import CheckEmailPage from './pages/CheckEmail'
 import VerifyEmailPage from './pages/VerifyEmail'
 import AppHome from './pages/AppHome'
+import KycPage from './pages/KycPage'
+
+function ComingNext({ title }: { title: string }) {
+  return (
+    <div>
+      <h1 className="text-2xl font-semibold">{title}</h1>
+      <p className="mt-2 text-slate-600">This page is being built next.</p>
+    </div>
+  )
+}
 
 export default function App() {
   return (
@@ -19,7 +31,13 @@ export default function App() {
       <Route path="/verify-email" element={<VerifyEmailPage />} />
 
       <Route element={<RequireAuth />}>
-        <Route path="/app" element={<AppHome />} />
+        <Route element={<AppLayout />}>
+          <Route path="/app" element={<AppHome />} />
+          <Route path="/app/kyc" element={<KycPage />} />
+          <Route path="/app/transactions" element={<ComingNext title="Transactions" />} />
+          <Route path="/app/wallets" element={<ComingNext title="My Wallet" />} />
+          <Route path="/app/rules" element={<ComingNext title="Split Rules" />} />
+        </Route>
       </Route>
 
       <Route

@@ -40,10 +40,11 @@ type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string
   error?: string
   hint?: string
+  leading?: ReactNode
   trailing?: ReactNode
 }
 
-export function TextField({ label, error, hint, trailing, id, className = '', ...rest }: FieldProps) {
+export function TextField({ label, error, hint, leading, trailing, id, className = '', ...rest }: FieldProps) {
   const autoId = useId()
   const inputId = id ?? autoId
   const messageId = `${inputId}-message`
@@ -53,13 +54,18 @@ export function TextField({ label, error, hint, trailing, id, className = '', ..
         {label}
       </label>
       <div className="relative">
+        {leading && (
+          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center border-r border-slate-200 px-4 text-slate-600">
+            {leading}
+          </div>
+        )}
         <input
           id={inputId}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? messageId : undefined}
           {...rest}
           className={`h-14 w-full rounded-xl border bg-white px-4 text-slate-900 outline-none transition
-            placeholder:text-slate-400 focus:ring-4 ${trailing ? 'pr-12' : ''}
+            placeholder:text-slate-400 focus:ring-4 ${leading ? 'pl-20' : ''} ${trailing ? 'pr-12' : ''}
             ${error ? 'border-red-400 focus:ring-red-100' : 'border-slate-300 focus:border-brand-500 focus:ring-brand-100'}`}
         />
         {trailing && <div className="absolute inset-y-0 right-3 flex items-center">{trailing}</div>}

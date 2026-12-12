@@ -1,34 +1,33 @@
-
-
-import { useNavigate } from 'react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Button } from '../components/ui'
-import { Logo } from '../components/Logo'
+import { Link } from 'react-router'
 import { useMe } from '../lib/auth'
-import { api } from '../lib/api'
 
 export default function AppHome() {
   const me = useMe()
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const logout = useMutation({
-    mutationFn: () => api.post('/auth/logout'),
-    onSuccess: () => {
-      queryClient.setQueryData(['me'], null)
-      navigate('/login', { replace: true })
-    },
-  })
+  const user = me.data
+  const hour = new Date().getHours()
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 
   return (
-    <div className="mx-auto max-w-3xl p-6">
-      <header className="flex items-center justify-between">
-        <Logo />
-        <Button variant="secondary" loading={logout.isPending} onClick={() => logout.mutate()}>
-          Log out
-        </Button>
-      </header>
-      <h1 className="mt-12 text-3xl font-semibold">Good day, {me.data?.first_name}!</h1>
-      <p className="mt-2 text-slate-600">The dashboard comes next. You're signed in.</p>
+    <div className="space-y-6">
+      <h1 className="text-3xl font-semibold text-slate-900">
+        {greeting}, {user?.first_name}!
+      </h1>
+
+      {user && user.kyc_status !== 'approved' && (
+        <div className="flex flex-col gap-4 rounded-2xl border border-brand-100 bg-brand-50 p-6 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-semibold text-slate-900">Verify your identity</h2>
+            <p className="text-sm text-slate-600">
+              You can set up wallets and rules now, but money can only move after verification.
+            </p>
+          </div>
+          <Link to="/app/kyc" className="inline-flex h-12 items-center justify-center rounded-xl bg-brand-500 px-5 font-medium text-white hover:bg-brand-600">
+            Start verification
+          </Link>
+        </div>
+      )}
+
+      <p className="text-slate-600">Your salary account and balances will appear here next.</p>
     </div>
   )
 }
