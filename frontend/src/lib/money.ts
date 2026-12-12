@@ -77,3 +77,10 @@ export function formatMonth(ym: string) {
   const [y, m] = ym.split('-').map(Number)
   return new Date(y, m - 1, 1).toLocaleDateString('en-NG', { month: 'short', year: '2-digit' })
 }
+
+// 1 → "1st", 22 → "22nd", 28 → "28th"
+export function ordinal(d: number) {
+  const s = ['th', 'st', 'nd', 'rd']
+  const v = d % 100
+  return d + (s[(v - 20) % 10] || s[v] || s[0])
+}

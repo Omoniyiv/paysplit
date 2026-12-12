@@ -556,6 +556,59 @@ cards, so it isn't used on this screen.
 **Research:** "bcrypt compare", "invalidate sessions on password change OWASP", "canvas toBlob resize image",
 "http.DetectContentType", "ARIA switch role", "ARIA tabs pattern".
 
+### C1 Setup Checklist: "Configure your Salary Partitions" (Figma 6113:34494, 6142:38264, 6148:38951, 6156:39916)
+
+**What it is.** A four-step window that walks a new user through everything needed before their
+first salary arrives:
+
+| Step | Figma title | What it does | Buttons |
+|---|---|---|---|
+| 1 Income | Salary Income Source | employer, monthly salary, payday | Skip · Next |
+| 2 Wallets | Create First Wallet | creates a wallet | Go Back · Next |
+| 3 Recipients | Create First Recipient/Beneficiary | adds a bank recipient (name checked live) | Go Back · Create Split Rule |
+| 4 Rules | Create First Split Rule | creates **and switches on** the first rule | Complete Setup & Launch Dashboard |
+
+Steps 2 and 3 have a "Skip this step" link when it makes sense (you already have wallets, or you only
+want wallets). Completed steps in the step bar are buttons, so you can jump back.
+
+**When it appears.** On the dashboard, once identity is verified, the salary account is open, and **no
+rule is active**. It opens by itself the first time. If closed, a blue "Configure your Salary Partitions"
+banner offers it again. "Closed" is remembered in the browser (`lib/setup.ts`, `localStorage`), wrapped in
+`try/catch` because browser storage can be blocked; then the wizard simply offers itself again.
+
+**One form, many places (the big idea of this step).** The wallet, recipient, rule and salary forms
+already existed as windows. Copying them into the wizard would mean two copies to keep in step. Instead
+each form was split in two:
+- `WalletFields`, `BeneficiaryFields`, `RuleFields`, `SalarySourceFields`: just the fields and saving.
+- `WalletForm`, `BeneficiaryForm`, `RuleForm`: the window around them, as before.
+
+The buttons are passed in as a list (`lib/forms.ts`, `components/FormActions.tsx`). A button with
+`next: "rule"` saves and then tells the parent which button was pressed; a button with `onClick` doesn't save
+(Cancel, Go Back, Skip). Village picture: the same clay pot is used for water at home and for palm wine at
+the festival. You don't make a new pot, you just change what you do with it after filling it.
+
+`RuleFields` has a `simple` switch: the wizard hides "condition" and "execution mode", as in Figma, and the
+defaults are used (every inflow, as money comes in).
+
+**Left out on purpose:** the "Link Account / Add a payment method" step (Figma 6138:36796: debit card number,
+CVV, PIN). It's greyed out in the design and not in the other frames' step bar, and collecting card details
+would make PaySplit handle card data (PCI-DSS rules). Salary arrives by bank transfer into the dedicated
+account, so no card is needed. A sixth frame (6142:37575) couldn't be viewed because of the Figma plan's call
+limit. It's most likely this step's "link a bank account" variant.
+
+**Files:**
+- New: `components/SetupWizard.tsx`, `components/FormActions.tsx`, `components/SalarySourceFields.tsx`,
+  `lib/forms.ts`, `lib/setup.ts`.
+- Changed: `WalletForm.tsx`, `BeneficiaryForm.tsx`, `RuleForm.tsx` (split into fields + window),
+  `ProfilePage.tsx` (uses `SalarySourceFields`), `AppHome.tsx` (banner + wizard), `lib/money.ts` (`ordinal`).
+- No backend changes: the wizard uses the same API routes as the normal pages.
+
+**How to test with an account that already has rules:** pause every active rule on Split Rules, then open the
+dashboard. In a private window it opens by itself; otherwise click **Start setup**.
+
+**Research:** "React component composition", "render props vs config props", "wizard stepper accessibility
+aria-current step", "PCI DSS scope card data".
+
 ---
 
 ## 7. Decisions, trade-offs and known gaps
@@ -576,6 +629,7 @@ cards, so it isn't used on this screen.
 - **Sign-up differs from Figma:** password and confirm-password were added (PRD FR-01).
 - **Sender names are matched by words, not exactly** (R2): "TALENT NATION LTD" = "Talent Nation, Ltd". A name with an extra word ("Talent Nation Limited") does not match; the user must type the name the bank shows.
 - **Changing your email** isn't built: it needs a confirmation link sent to the new address first.
+- **No card linking** in the setup wizard: salary comes by bank transfer, and card data would bring PCI-DSS duties (see C1).
 - **Push and SMS notifications** aren't built: email only (free, already set up).
 - **Admin login:** "Remember for 30 days" and "Forgot password" from Figma are not built (no fake controls).
 - **Not built yet (planned):** see the gap table in the conversation and the next steps below.

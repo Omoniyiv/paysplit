@@ -1,15 +1,16 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, PasswordField, SelectField, Spinner, TextField } from '../components/ui'
+import { Alert, Button, PasswordField, Spinner, TextField } from '../components/ui'
 import { Modal } from '../components/Modal'
 import { Avatar } from '../components/Avatar'
 import { CopyButton } from '../components/CopyButton'
 import { CategoryIcon } from '../components/CategoryIcon'
+import { SalarySourceFields } from '../components/SalarySourceFields'
 import { api, ApiError } from '../lib/api'
 import { useMe } from '../lib/auth'
 import { walletStyle } from '../lib/categories'
-import { formatNaira, humanize, koboToInput, parseNaira } from '../lib/money'
+import { formatNaira, humanize } from '../lib/money'
 import { shrinkPhoto } from '../lib/photo'
 import type { NotificationPrefs, SalaryAccountInfo, Settings, User, Wallet } from '../lib/types'
 
@@ -56,9 +57,11 @@ export default function ProfilePage() {
             <PersonalDetailsForm key={`${s.first_name}|${s.last_name}|${s.phone}`} settings={s} />
           </Section>
           <Section title="Salary Income Source">
-            <SalarySourceForm
+            <SalarySourceFields
               key={`${s.employer}|${s.expected_salary_kobo}|${s.expected_salary_day}`}
               settings={s}
+              actions={[{ label: 'Save changes', next: 'save' }]}
+              onlyWhenChanged
             />
           </Section>
           <Section title="Notifications">
@@ -343,84 +346,6 @@ function PersonalDetailsForm({ settings }: { settings: Settings }) {
           error={error?.fields.phone}
           hint="Nigerian mobile number"
         />
-      </div>
-      <div className="flex items-center justify-end gap-3">
-        <SavedNote show={save.isSuccess && !dirty} />
-        <Button type="submit" loading={save.isPending} disabled={!dirty}>Save changes</Button>
-      </div>
-    </form>
-  )
-}
-
-const ordinal = (d: number) => {
-  const s = ['th', 'st', 'nd', 'rd']
-  const v = d % 100
-  return d + (s[(v - 20) % 10] || s[v] || s[0])
-}
-
-function SalarySourceForm({ settings }: { settings: Settings }) {
-  const initialAmount = settings.expected_salary_kobo ? koboToInput(settings.expected_salary_kobo) : ''
-  const initialDay = settings.expected_salary_day ? String(settings.expected_salary_day) : ''
-  const [employer, setEmployer] = useState(settings.employer ?? '')
-  const [amount, setAmount] = useState(initialAmount)
-  const [day, setDay] = useState(initialDay)
-  const [localError, setLocalError] = useState('')
-  const save = useSaveSettings<{ employer: string; expected_salary_kobo: number | null; expected_salary_day: number | null }>(
-    '/me/salary-source',
-    ['salary-account'],
-  )
-  const error = save.error instanceof ApiError ? save.error : null
-  const dirty = employer !== (settings.employer ?? '') || amount !== initialAmount || day !== initialDay
-
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    let kobo: number | null = null
-    if (amount.trim() !== '') {
-      kobo = parseNaira(amount)
-      if (kobo === null || kobo <= 0) {
-        setLocalError('Enter your monthly salary, like 850,000.')
-        return
-      }
-    }
-    setLocalError('')
-    save.mutate({ employer, expected_salary_kobo: kobo, expected_salary_day: day ? Number(day) : null })
-  }
-
-  return (
-    <form noValidate onSubmit={submit} className="space-y-4">
-      {error && Object.keys(error.fields).length === 0 && <Alert>{error.message}</Alert>}
-      <TextField
-        label="Employer"
-        autoComplete="organization"
-        placeholder="e.g Talent Nation"
-        maxLength={100}
-        value={employer}
-        onChange={(e) => setEmployer(e.target.value)}
-        error={error?.fields.employer}
-      />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          label="Monthly Salary Amount"
-          inputMode="decimal"
-          leading="NGN"
-          placeholder="₦850,000"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          error={localError || error?.fields.expected_salary_kobo}
-          hint="Used as the example salary on the Split Rules page."
-        />
-        <SelectField
-          label="Expected Payday Day of Month"
-          value={day}
-          onChange={(e) => setDay(e.target.value)}
-          error={error?.fields.expected_salary_day}
-          hint="If the day doesn't exist in a month, we use the last day."
-        >
-          <option value="">Not set</option>
-          {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-            <option key={d} value={d}>{ordinal(d)}</option>
-          ))}
-        </SelectField>
       </div>
       <div className="flex items-center justify-end gap-3">
         <SavedNote show={save.isSuccess && !dirty} />

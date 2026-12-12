@@ -14,6 +14,8 @@ import { AccountDetails } from '../components/AccountMenu'
 import { ActivityTable } from '../components/ActivityTable'
 import { CashFlowChart } from '../components/charts/CashFlowChart'
 import { PartitionRing } from '../components/charts/PartitionRing'
+import { SetupWizard } from '../components/SetupWizard'
+import { rememberSetupDismissed, setupDismissed } from '../lib/setup'
 
 function Chevron() {
   return (
@@ -66,6 +68,8 @@ export default function AppHome() {
   const [running, setRunning] = useState(false)
   const [showBalance, setShowBalance] = useState(true)
   const [dialog, setDialog] = useState<'details' | 'payday' | null>(null)
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [setupClosed, setSetupClosed] = useState(() => setupDismissed(user?.id))
 
   const now = new Date()
   const hour = now.getHours()
@@ -86,6 +90,16 @@ export default function AppHome() {
   const balance = account?.balance_kobo ?? 0
   const firstNumber = account?.bank_accounts?.[0]
   const step = user ? nextStep(user, Boolean(account), activeRules, salary.data) : null
+
+  // Setup Checklist (Figma): offered once identity is verified, the salary account is open
+  // and no rule is active yet. It opens by itself the first time; after that, from the banner.
+  const needsSetup = kycApproved && Boolean(account) && insights.isSuccess && activeRules === 0
+  const showSetup = setupOpen || (needsSetup && !setupClosed)
+  function closeSetup() {
+    setSetupOpen(false)
+    setSetupClosed(true)
+    rememberSetupDismissed(user?.id)
+  }
 
   const fundStatus = !account
     ? { label: 'No account', cls: 'bg-slate-100 text-slate-600' }
@@ -165,6 +179,19 @@ export default function AppHome() {
           )}
         </div>
       )}
+
+      {needsSetup && !showSetup && (
+        <div className="flex flex-col gap-4 rounded-2xl border border-brand-100 bg-brand-50 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-semibold text-brand-700">Configure your Salary Partitions</h2>
+            <p className="text-sm text-slate-600">
+              4 quick steps: your salary, a wallet, a recipient and your first split rule.
+            </p>
+          </div>
+          <Button onClick={() => setSetupOpen(true)}>Start setup →</Button>
+        </div>
+      )}
+      {showSetup && <SetupWizard onClose={closeSetup} />}
 
       {/* ---------- Balance and summary cards ---------- */}
       {salary.isPending && (

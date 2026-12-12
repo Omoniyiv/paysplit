@@ -3,18 +3,25 @@ import { Link } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Modal } from './Modal'
 import { Alert, Button, SelectField, TextField } from './ui'
+import { FormActions } from './FormActions'
+import { defaultNext, type FormAction } from '../lib/forms'
 import { api, ApiError } from '../lib/api'
 import { bpsToInput, formatNaira, koboToInput, parseNaira, parsePercent } from '../lib/money'
 import type { Beneficiary, Rule, Wallet } from '../lib/types'
 
-type Props = {
+type FieldsProps = {
   rule?: Rule
   initialDestination?: string // "wallet:<id>" or "beneficiary:<id>", from a "Create Rule" button
   rules: Rule[]
   wallets: Wallet[]
   beneficiaries: Beneficiary[]
-  onClose: () => void
+  // simple = the setup wizard's short version (Figma): no condition or execution mode (defaults are used)
+  simple?: boolean
+  actions: FormAction[]
+  onSaved: (result: { saved: Rule; activationError: string | null }, next: string) => void
 }
+
+type Props = Omit<FieldsProps, 'actions' | 'onSaved' | 'simple'> & { onClose: () => void }
 
 const DEST_TYPES = [
   {
@@ -31,8 +38,53 @@ const DEST_TYPES = [
   },
 ] as const
 
-// Figma "Create Split Rule". Destination type → which one → method and value → when it applies → how often.
-export function RuleForm({ rule, initialDestination, rules, wallets, beneficiaries, onClose }: Props) {
+// Figma "Create Split Rule" as its own window.
+export function RuleForm({ onClose, ...props }: Props) {
+  const [activationNote, setActivationNote] = useState<string | null>(null)
+
+  if (activationNote) {
+    return (
+      <Modal title="Rule saved as a draft" onClose={onClose}>
+        <Alert tone="info">
+          The rule was saved, but it couldn't be switched on yet: {activationNote} You can activate it from the rules list
+          once that's resolved.
+        </Alert>
+        <Button className="mt-6 w-full" onClick={onClose}>OK</Button>
+      </Modal>
+    )
+  }
+
+  return (
+    <Modal title={props.rule ? 'Edit Split Rule' : 'Create Split Rule'} onClose={onClose}>
+      <p className="-mt-4 mb-5 text-sm text-slate-600">Configure automatic distribution of incoming funds.</p>
+      <RuleFields
+        {...props}
+        actions={
+          props.rule
+            ? [
+                { label: 'Cancel', onClick: onClose },
+                { label: 'Save changes', next: 'close' },
+              ]
+            : [{ label: 'Activate Split Rule', next: 'close' }]
+        }
+        onSaved={({ activationError }) => (activationError ? setActivationNote(activationError) : onClose())}
+      />
+    </Modal>
+  )
+}
+
+// Destination type → which one → method and value → when it applies → how often.
+// New rules are created, then switched on straight away (Figma's single "Activate" button).
+export function RuleFields({
+  rule,
+  initialDestination,
+  rules,
+  wallets,
+  beneficiaries,
+  simple = false,
+  actions,
+  onSaved,
+}: FieldsProps) {
   const queryClient = useQueryClient()
   const formRef = useRef<HTMLFormElement>(null)
   // Jump to the first field with a problem, so an error is never hidden above the button.
@@ -68,10 +120,9 @@ export function RuleForm({ rule, initialDestination, rules, wallets, beneficiari
   const [mode, setMode] = useState<Rule['execution_mode']>(rule?.execution_mode ?? 'per_inflow')
   const [monthly, setMonthly] = useState(rule?.monthly_target_kobo ? koboToInput(rule.monthly_target_kobo) : '')
   const [local, setLocal] = useState<Record<string, string>>({})
-  const [activationNote, setActivationNote] = useState<string | null>(null)
 
   const save = useMutation({
-    mutationFn: async (body: Record<string, unknown>) => {
+    mutationFn: async ({ body }: { body: Record<string, unknown>; next: string }) => {
       if (rule) return { saved: await api.put<Rule>(`/rules/${rule.id}`, body), activationError: null }
       // Figma's single button: create the rule, then switch it on.
       const saved = await api.post<Rule>('/rules', body)
@@ -82,12 +133,11 @@ export function RuleForm({ rule, initialDestination, rules, wallets, beneficiari
         return { saved, activationError: e instanceof Error ? e.message : 'Could not activate the rule.' }
       }
     },
-    onSuccess: async ({ activationError }) => {
+    onSuccess: (result, { next }) => {
       for (const k of ['rules', 'insights', 'wallet-summary', 'beneficiary-summary']) {
         queryClient.invalidateQueries({ queryKey: [k] })
       }
-      if (activationError) setActivationNote(activationError)
-      else onClose()
+      onSaved(result, next)
     },
     onError: showFirstError,
   })
@@ -103,8 +153,7 @@ export function RuleForm({ rule, initialDestination, rules, wallets, beneficiari
     }
   }
 
-  function submit(e: FormEvent) {
-    e.preventDefault()
+  function submit(next: string) {
     const errs: Record<string, string> = {}
     if (!rule && destination === '') errs.destination_id = `Choose a ${destType === 'wallet' ? 'wallet' : 'beneficiary'}.`
 
@@ -155,163 +204,158 @@ export function RuleForm({ rule, initialDestination, rules, wallets, beneficiari
       body.destination_type = type
       body.destination_id = id
     }
-    save.mutate(body)
-  }
-
-  if (activationNote) {
-    return (
-      <Modal title="Rule saved as a draft" onClose={onClose}>
-        <Alert tone="info">
-          The rule was saved, but it couldn't be switched on yet: {activationNote} You can activate it from the rules list
-          once that's resolved.
-        </Alert>
-        <Button className="mt-6 w-full" onClick={onClose}>OK</Button>
-      </Modal>
-    )
+    save.mutate({ body, next })
   }
 
   const list = destType === 'wallet' ? wallets : beneficiaries
 
   return (
-    <Modal title={rule ? 'Edit Split Rule' : 'Create Split Rule'} onClose={onClose} busy={save.isPending}>
-      <p className="-mt-4 mb-5 text-sm text-slate-600">Configure automatic distribution of incoming funds.</p>
-      <form ref={formRef} noValidate onSubmit={submit} className="space-y-5">
-        {error && Object.keys(error.fields).length === 0 && <Alert>{error.message}</Alert>}
-        {!rule && freeCount === 0 && (
-          <Alert tone="info">
-            All your wallets and beneficiaries already have a rule. Each one can have only one.{' '}
-            <Link to="/app/wallets" className="font-medium underline">Create a wallet or add a beneficiary</Link>, or edit an existing rule instead.
-          </Alert>
-        )}
+    <form
+      ref={formRef}
+      noValidate
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault()
+        submit(defaultNext(actions))
+      }}
+      className="space-y-5"
+    >
+      {error && Object.keys(error.fields).length === 0 && <Alert>{error.message}</Alert>}
+      {!rule && freeCount === 0 && (
+        <Alert tone="info">
+          All your wallets and beneficiaries already have a rule. Each one can have only one.{' '}
+          <Link to="/app/wallets" className="font-medium underline">Create a wallet or add a beneficiary</Link>, or edit an existing rule instead.
+        </Alert>
+      )}
 
-        <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
-          <TextField
-            label="Rule Name *"
-            placeholder="e.g Payment for rent"
-            maxLength={60}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            error={fieldError('name')}
-          />
-          <SelectField label="Priority" value={priority} onChange={(e) => setPriority(e.target.value)} error={fieldError('priority')} hint="1 runs first">
-            {Array.from({ length: 10 }, (_, i) => i + 1).map((p) => (
-              <option key={p} value={p}>{p}</option>
-            ))}
-          </SelectField>
-        </div>
-
-        <fieldset disabled={Boolean(rule)}>
-          <legend className="mb-2 text-sm font-medium text-slate-700">Destination Type *</legend>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {DEST_TYPES.map((d) => (
-              <label
-                key={d.value}
-                className={`flex items-center gap-3 rounded-xl border p-3 ${destType === d.value ? 'border-slate-900' : 'border-slate-200'} ${
-                  rule ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
-                }`}
-              >
-                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-800" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8">
-                    <path d={d.icon} strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium text-slate-900">{d.title}</span>
-                  <span className="block truncate text-xs text-slate-500">{d.sub}</span>
-                </span>
-                <input
-                  type="radio"
-                  name="dest_type"
-                  checked={destType === d.value}
-                  onChange={() => {
-                    setDestType(d.value)
-                    setDestination('')
-                  }}
-                  className="size-5 accent-slate-900"
-                />
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        <SelectField
-          label={destType === 'wallet' ? 'Select Wallet *' : 'Select Beneficiary *'}
-          value={destination}
-          onChange={(e) => chooseDestination(e.target.value)}
-          disabled={Boolean(rule)}
-          error={fieldError('destination_id')}
-          hint={
-            rule
-              ? 'To send money somewhere else, delete this rule and create a new one.'
-              : list.length === 0
-                ? destType === 'wallet'
-                  ? "You don't have any wallets yet. Create one on the My Wallet page first."
-                  : "You haven't added any beneficiaries yet. Add one on the My Wallet page first."
-                : list.every((d) => taken.has(d.id))
-                  ? `Every ${destType === 'wallet' ? 'wallet' : 'beneficiary'} already has a rule. Each one can have only one.`
-                  : undefined
-          }
-        >
-          <option value="">
-            {list.length === 0
-              ? destType === 'wallet'
-                ? 'No wallets yet'
-                : 'No beneficiaries yet'
-              : destType === 'wallet'
-                ? 'Choose a wallet'
-                : 'Choose a beneficiary'}
-          </option>
-          {list.map((d) => {
-            const label =
-              'balance_kobo' in d ? `${d.name} (current bal: ${formatNaira(d.balance_kobo)})` : `${d.name} · ${d.bank_name} ${d.account_number}`
-            return (
-              <option key={d.id} value={`${destType}:${d.id}`} disabled={taken.has(d.id)}>
-                {label}
-                {taken.has(d.id) ? ' (has a rule)' : ''}
-              </option>
-            )
-          })}
+      <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
+        <TextField
+          label="Rule Name *"
+          placeholder="e.g Payment for rent"
+          maxLength={60}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          error={fieldError('name')}
+        />
+        <SelectField label="Priority" value={priority} onChange={(e) => setPriority(e.target.value)} error={fieldError('priority')} hint="1 runs first">
+          {Array.from({ length: 10 }, (_, i) => i + 1).map((p) => (
+            <option key={p} value={p}>{p}</option>
+          ))}
         </SelectField>
+      </div>
 
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium text-slate-700">Allocation Method &amp; Value *</legend>
-          <div className="inline-flex rounded-xl bg-slate-100 p-1">
-            {(
-              [
-                ['fixed', 'Fix Amount (₦)'],
-                ['percentage', 'Percentage (%)'],
-              ] as const
-            ).map(([m, label]) => (
-              <label key={m} className={`cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium ${method === m ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
-                <input
-                  type="radio"
-                  name="method"
-                  className="sr-only"
-                  checked={method === m}
-                  onChange={() => {
-                    setMethod(m)
-                    setValue('')
-                    setLocal({})
-                  }}
-                />
-                {label}
-              </label>
-            ))}
-          </div>
-          <TextField
-            className="mt-3"
-            label={method === 'fixed' ? 'Amount' : 'Percentage of each inflow'}
-            inputMode="decimal"
-            placeholder={method === 'fixed' ? 'e.g ₦30,000' : 'e.g 10'}
-            leading={method === 'fixed' ? '₦' : undefined}
-            trailing={method === 'percentage' ? <span className="text-slate-500">%</span> : undefined}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            error={fieldError(method === 'fixed' ? 'amount_kobo' : 'percentage_bps')}
-            hint={method === 'fixed' ? "If there isn't enough left, this rule is skipped that time, never part-paid." : 'Taken from the whole inflow, before other rules.'}
-          />
-        </fieldset>
+      <fieldset disabled={Boolean(rule)}>
+        <legend className="mb-2 text-sm font-medium text-slate-700">Destination Type *</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {DEST_TYPES.map((d) => (
+            <label
+              key={d.value}
+              className={`flex items-center gap-3 rounded-xl border p-3 ${destType === d.value ? 'border-slate-900' : 'border-slate-200'} ${
+                rule ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+              }`}
+            >
+              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-800" aria-hidden="true">
+                <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <path d={d.icon} strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-slate-900">{d.title}</span>
+                <span className="block truncate text-xs text-slate-500">{d.sub}</span>
+              </span>
+              <input
+                type="radio"
+                name="dest_type"
+                checked={destType === d.value}
+                onChange={() => {
+                  setDestType(d.value)
+                  setDestination('')
+                }}
+                className="size-5 accent-slate-900"
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
+      <SelectField
+        label={destType === 'wallet' ? 'Select Wallet *' : 'Select Beneficiary *'}
+        value={destination}
+        onChange={(e) => chooseDestination(e.target.value)}
+        disabled={Boolean(rule)}
+        error={fieldError('destination_id')}
+        hint={
+          rule
+            ? 'To send money somewhere else, delete this rule and create a new one.'
+            : list.length === 0
+              ? destType === 'wallet'
+                ? "You don't have any wallets yet. Create one on the My Wallet page first."
+                : "You haven't added any beneficiaries yet. Add one on the My Wallet page first."
+              : list.every((d) => taken.has(d.id))
+                ? `Every ${destType === 'wallet' ? 'wallet' : 'beneficiary'} already has a rule. Each one can have only one.`
+                : undefined
+        }
+      >
+        <option value="">
+          {list.length === 0
+            ? destType === 'wallet'
+              ? 'No wallets yet'
+              : 'No beneficiaries yet'
+            : destType === 'wallet'
+              ? 'Choose a wallet'
+              : 'Choose a beneficiary'}
+        </option>
+        {list.map((d) => {
+          const label =
+            'balance_kobo' in d ? `${d.name} (current bal: ${formatNaira(d.balance_kobo)})` : `${d.name} · ${d.bank_name} ${d.account_number}`
+          return (
+            <option key={d.id} value={`${destType}:${d.id}`} disabled={taken.has(d.id)}>
+              {label}
+              {taken.has(d.id) ? ' (has a rule)' : ''}
+            </option>
+          )
+        })}
+      </SelectField>
+
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium text-slate-700">Allocation Method &amp; Value *</legend>
+        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          {(
+            [
+              ['fixed', 'Fix Amount (₦)'],
+              ['percentage', 'Percentage (%)'],
+            ] as const
+          ).map(([m, label]) => (
+            <label key={m} className={`cursor-pointer rounded-lg px-3 py-1.5 text-sm font-medium ${method === m ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
+              <input
+                type="radio"
+                name="method"
+                className="sr-only"
+                checked={method === m}
+                onChange={() => {
+                  setMethod(m)
+                  setValue('')
+                  setLocal({})
+                }}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        <TextField
+          className="mt-3"
+          label={method === 'fixed' ? 'Amount' : 'Percentage of each inflow'}
+          inputMode="decimal"
+          placeholder={method === 'fixed' ? 'e.g ₦30,000' : 'e.g 10'}
+          leading={method === 'fixed' ? '₦' : undefined}
+          trailing={method === 'percentage' ? <span className="text-slate-500">%</span> : undefined}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          error={fieldError(method === 'fixed' ? 'amount_kobo' : 'percentage_bps')}
+          hint={method === 'fixed' ? "If there isn't enough left, this rule is skipped that time, never part-paid." : 'Taken from the whole inflow, before other rules.'}
+        />
+      </fieldset>
+
+      {!simple && (
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-3">
             <SelectField
@@ -379,18 +423,9 @@ export function RuleForm({ rule, initialDestination, rules, wallets, beneficiari
             )}
           </div>
         </div>
+      )}
 
-        <div className="border-t border-slate-100 pt-5">
-          {rule ? (
-            <div className="grid grid-cols-2 gap-3">
-              <Button type="button" variant="secondary" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-              <Button type="submit" loading={save.isPending}>Save changes</Button>
-            </div>
-          ) : (
-            <Button type="submit" className="w-full" loading={save.isPending}>Activate Split Rule</Button>
-          )}
-        </div>
-      </form>
-    </Modal>
+      <FormActions actions={actions} busy={save.isPending} pendingNext={save.variables?.next} onNext={submit} />
+    </form>
   )
 }

@@ -2,7 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Modal } from './Modal'
-import { Alert, Button, SelectField, Spinner, TextField } from './ui'
+import { Alert, SelectField, Spinner, TextField } from './ui'
+import { FormActions } from './FormActions'
+import { defaultNext, type FormAction } from '../lib/forms'
 import { api, ApiError } from '../lib/api'
 import { humanize } from '../lib/money'
 import type { Bank, Beneficiary } from '../lib/types'
@@ -16,6 +18,7 @@ function titleCase(s: string) {
 
 // Figma "Add Recipient/Beneficiary": bank, account number (name checked live), category, narration.
 export function BeneficiaryForm({ beneficiaryId, onClose }: { beneficiaryId?: string; onClose: () => void }) {
+  const navigate = useNavigate()
   // When editing, fetch the full record: lists only show the masked account number.
   const detail = useQuery({
     queryKey: ['beneficiary', beneficiaryId],
@@ -33,15 +36,42 @@ export function BeneficiaryForm({ beneficiaryId, onClose }: { beneficiaryId?: st
       ) : detail.isError ? (
         <Alert>{detail.error.message}</Alert>
       ) : (
-        <Fields initial={detail.data} onClose={onClose} />
+        <BeneficiaryFields
+          initial={detail.data}
+          actions={
+            beneficiaryId
+              ? [
+                  { label: 'Cancel', onClick: onClose },
+                  { label: 'Save changes', next: 'close' },
+                ]
+              : [
+                  { label: 'Save', variant: 'secondary', next: 'close' },
+                  { label: 'Create Rule', next: 'rule' },
+                ]
+          }
+          onSaved={(saved, next) => {
+            onClose()
+            if (next === 'rule') navigate(`/app/rules?new=beneficiary:${saved.id}`)
+          }}
+        />
       )}
     </Modal>
   )
 }
 
-function Fields({ initial, onClose }: { initial?: Beneficiary; onClose: () => void }) {
+// The recipient fields on their own, so the setup wizard can use them with its own buttons.
+export function BeneficiaryFields({
+  initial,
+  actions,
+  onSaved,
+  showNickname = true,
+}: {
+  initial?: Beneficiary
+  actions: FormAction[]
+  onSaved: (saved: Beneficiary, next: string) => void
+  showNickname?: boolean
+}) {
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
   const banks = useQuery({ queryKey: ['banks'], queryFn: () => api.get<Bank[]>('/banks'), staleTime: Infinity })
 
   const [bankCode, setBankCode] = useState(initial?.bank_code ?? '')
@@ -64,19 +94,17 @@ function Fields({ initial, onClose }: { initial?: Beneficiary; onClose: () => vo
   const lookupError = lookup.error instanceof ApiError ? lookup.error : null
 
   const save = useMutation({
-    mutationFn: ({ body }: { body: object; next: 'close' | 'rule' }) =>
+    mutationFn: ({ body }: { body: object; next: string }) =>
       initial ? api.put<Beneficiary>(`/beneficiaries/${initial.id}`, body) : api.post<Beneficiary>('/beneficiaries', body),
     onSuccess: async (saved, { next }) => {
       await queryClient.invalidateQueries({ queryKey: ['beneficiaries'] })
       queryClient.invalidateQueries({ queryKey: ['beneficiary-summary'] })
-      onClose()
-      if (next === 'rule') navigate(`/app/rules?new=beneficiary:${saved.id}`)
+      onSaved(saved, next)
     },
   })
   const error = save.error instanceof ApiError ? save.error : null
 
-  function submit(e: FormEvent, next: 'close' | 'rule') {
-    e.preventDefault()
+  function submit(next: string) {
     if (!verifiedName) return
     save.mutate({
       next,
@@ -92,7 +120,14 @@ function Fields({ initial, onClose }: { initial?: Beneficiary; onClose: () => vo
   }
 
   return (
-    <form noValidate onSubmit={(e) => submit(e, 'close')} className="space-y-5">
+    <form
+      noValidate
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault()
+        submit(defaultNext(actions))
+      }}
+      className="space-y-5"
+    >
       {error && Object.keys(error.fields).length === 0 && <Alert>{error.message}</Alert>}
       {banks.isError && <Alert>{banks.error.message}</Alert>}
 
@@ -156,38 +191,25 @@ function Fields({ initial, onClose }: { initial?: Beneficiary; onClose: () => vo
         error={error?.fields.narration}
       />
 
-      <TextField
-        label="Nickname (optional)"
-        maxLength={80}
-        placeholder={verifiedName ? titleCase(verifiedName) : 'e.g. Mama'}
-        value={nickname}
-        onChange={(e) => setNickname(e.target.value)}
-        error={error?.fields.name}
-        hint="What you call them in PaySplit. Leave empty to use the account name."
-      />
+      {showNickname && (
+        <TextField
+          label="Nickname (optional)"
+          maxLength={80}
+          placeholder={verifiedName ? titleCase(verifiedName) : 'e.g. Mama'}
+          value={nickname}
+          onChange={(e) => setNickname(e.target.value)}
+          error={error?.fields.name}
+          hint="What you call them in PaySplit. Leave empty to use the account name."
+        />
+      )}
 
-      <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-5">
-        {initial ? (
-          <>
-            <Button type="button" variant="secondary" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-            <Button type="submit" loading={save.isPending} disabled={!verifiedName}>Save changes</Button>
-          </>
-        ) : (
-          <>
-            <Button type="submit" variant="secondary" loading={save.isPending && save.variables?.next === 'close'} disabled={!verifiedName || save.isPending}>
-              Save
-            </Button>
-            <Button
-              type="button"
-              loading={save.isPending && save.variables?.next === 'rule'}
-              disabled={!verifiedName || save.isPending}
-              onClick={(e) => submit(e, 'rule')}
-            >
-              Create Rule
-            </Button>
-          </>
-        )}
-      </div>
+      <FormActions
+        actions={actions}
+        busy={save.isPending}
+        pendingNext={save.variables?.next}
+        disabled={!verifiedName}
+        onNext={submit}
+      />
     </form>
   )
 }
