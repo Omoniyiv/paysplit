@@ -138,3 +138,15 @@ export type Rule = {
   status: 'draft' | 'active' | 'paused'
   created_at: string
 }
+
+
+export type AdminTransfer = {
+  id: string
+  reference: string
+  status: string
+  amount_kobo: number
+  beneficiary_name: string
+  user_email: string
+  last_error: string | null
+  created_at: string
+}

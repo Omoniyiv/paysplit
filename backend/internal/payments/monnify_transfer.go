@@ -103,9 +103,12 @@ func isDuplicateReference(e *ProviderError) bool {
 		(strings.Contains(msg, "already") || strings.Contains(msg, "duplicate") || strings.Contains(msg, "exist")))
 }
 
+// TransferStatus asks Monnify for a single transfer's current state.
+// Documented endpoint: GET /api/v2/disbursements/single/summary?reference=...
 func (m *Monnify) TransferStatus(ctx context.Context, reference string) (TransferResult, error) {
 	var out monnifyTransfer
-	err := m.call(ctx, http.MethodGet, "/api/v2/disbursements/transfer-status/"+url.PathEscape(reference), nil, &out)
+	q := url.Values{"reference": {reference}}
+	err := m.call(ctx, http.MethodGet, "/api/v2/disbursements/single/summary?"+q.Encode(), nil, &out)
 
 	var refused *ProviderError
 	if errors.As(err, &refused) {
@@ -128,4 +131,11 @@ func (m *Monnify) AuthorizeTransfer(ctx context.Context, reference, otp string) 
 		return TransferResult{}, err
 	}
 	return out.result(), nil
+}
+
+// ResendTransferOTP asks Monnify to email a fresh authorization code for a transfer that is waiting for one.
+func (m *Monnify) ResendTransferOTP(ctx context.Context, reference string) error {
+	var out json.RawMessage // we only need to know it worked
+	return m.call(ctx, http.MethodPost, "/api/v2/disbursements/single/resend-otp",
+		map[string]string{"reference": reference}, &out)
 }

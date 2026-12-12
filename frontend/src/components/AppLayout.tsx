@@ -41,7 +41,7 @@ export function AppLayout() {
             <Logo />
           </Link>
           <nav aria-label="Main" className="flex flex-1 justify-center gap-1 overflow-x-auto">
-            {links.map((l) => (
+            {(me.data?.role === 'admin' ? [...links, { to: '/app/admin', label: 'Admin', end: false }] : links).map((l) => (
               <NavLink
                 key={l.to}
                 to={l.to}

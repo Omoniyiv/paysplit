@@ -3,7 +3,9 @@
 package transfers
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
@@ -134,6 +136,17 @@ func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 	res, err := h.Worker.Provider.AuthorizeTransfer(ctx, reference, strings.TrimSpace(req.OTP))
 	var refused *payments.ProviderError
 	if errors.As(err, &refused) {
+
+		if notAwaiting(refused) {
+			if newStatus, rerr := h.reconcile(ctx, id, reference); rerr == nil {
+				audit.Record(ctx, h.Worker.Pool, &admin.ID, "admin.transfer_reconciled", r)
+				httpx.WriteJSON(w, http.StatusOK, map[string]string{"id": id, "status": newStatus})
+				return
+			} else {
+				log.Printf("reconcile transfer %s: %v", id, rerr)
+			}
+		}
+
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "otp_rejected", "The provider rejected the code: "+refused.Message)
 		return
 	}
@@ -151,6 +164,79 @@ func (h *Handler) Authorize(w http.ResponseWriter, r *http.Request) {
 	var newStatus string
 	_ = h.Worker.Pool.QueryRow(ctx, `SELECT status FROM transfers WHERE id = $1`, id).Scan(&newStatus)
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{"id": id, "status": newStatus})
+}
+
+// ResendOTP asks the provider to send a fresh code for a transfer that is waiting for authorization.
+func (h *Handler) ResendOTP(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	admin, _ := auth.UserFrom(ctx)
+	id := chi.URLParam(r, "id")
+	if !httpx.IsUUID(id) {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "We couldn't find that transfer.")
+		return
+	}
+
+	var reference, status string
+	err := h.Worker.Pool.QueryRow(ctx, `SELECT reference, status FROM transfers WHERE id = $1`, id).Scan(&reference, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "We couldn't find that transfer.")
+		return
+	}
+	if err != nil {
+		internalError(w, "load transfer", err)
+		return
+	}
+	if status != "awaiting_authorization" {
+		httpx.WriteError(w, http.StatusConflict, "not_awaiting_authorization",
+			"This transfer is not waiting for authorization (status: "+status+").")
+		return
+	}
+
+	if err := h.Worker.Provider.ResendTransferOTP(ctx, reference); err != nil {
+		var refused *payments.ProviderError
+		if errors.As(err, &refused) {
+			if notAwaiting(refused) {
+				if newStatus, rerr := h.reconcile(ctx, id, reference); rerr == nil {
+					audit.Record(ctx, h.Worker.Pool, &admin.ID, "admin.transfer_reconciled", r)
+					httpx.WriteJSON(w, http.StatusOK, map[string]string{"id": id, "status": newStatus})
+					return
+				} else {
+					log.Printf("reconcile transfer %s: %v", id, rerr)
+				}
+			}
+			httpx.WriteError(w, http.StatusUnprocessableEntity, "otp_resend_refused", "The provider refused: "+refused.Message)
+			return
+		}
+		log.Printf("resend otp for transfer %s: %v", id, err)
+		httpx.WriteError(w, http.StatusServiceUnavailable, "provider_unavailable", "Couldn't reach the provider. Please try again.")
+		return
+	}
+	audit.Record(ctx, h.Worker.Pool, &admin.ID, "admin.transfer_otp_resent", r)
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"id": id, "status": status})
+}
+
+// notAwaiting spots the provider saying the transfer no longer needs a code (expired, finished or cancelled).
+func notAwaiting(e *payments.ProviderError) bool {
+	return strings.Contains(strings.ToLower(e.Message), "not awaiting")
+}
+
+// reconcile asks the provider where a transfer really stands and records that answer,
+// so our books match the provider's. It never re-sends money.
+func (h *Handler) reconcile(ctx context.Context, id, reference string) (string, error) {
+	res, err := h.Worker.Provider.TransferStatus(ctx, reference)
+	if err != nil {
+		return "", err
+	}
+	if res.State == payments.TransferNotFound {
+		// Unknown to the provider: leave it alone rather than guess.
+		return "", fmt.Errorf("provider has no record of transfer %s", reference)
+	}
+	if err := h.Worker.Apply(ctx, id, res); err != nil {
+		return "", err
+	}
+	var status string
+	err = h.Worker.Pool.QueryRow(ctx, `SELECT status FROM transfers WHERE id = $1`, id).Scan(&status)
+	return status, err
 }
 
 func internalError(w http.ResponseWriter, what string, err error) {

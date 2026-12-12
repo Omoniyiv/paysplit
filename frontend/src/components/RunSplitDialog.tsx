@@ -18,6 +18,7 @@ export function allocationLabel(a: AllocationView) {
   if (a.status === 'skipped') return SKIP[a.skip_reason ?? ''] ?? 'Skipped'
   if (a.destination_type === 'wallet') return a.status === 'successful' ? 'Moved to wallet' : humanize(a.status)
   switch (a.transfer_status) {
+    case 'success':
     case 'successful': return 'Sent'
     case 'awaiting_authorization': return 'Awaiting approval'
     case 'failed':

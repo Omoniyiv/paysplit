@@ -15,6 +15,7 @@ import WalletsPage from './pages/WalletsPage'
 import RulesPage from './pages/RulesPage'
 import TransactionsPage from './pages/TransactionsPage'
 import SplitDetailPage from './pages/SplitDetailPage'
+import AdminTransfersPage from './pages/AdminTransfersPage'
 
 
 export default function App() {
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="/app/transactions/:id" element={<SplitDetailPage />} />
           <Route path="/app/wallets" element={<WalletsPage />} />
           <Route path="/app/rules" element={<RulesPage />} />
+          <Route path="/app/admin" element={<AdminTransfersPage />} />
         </Route>
       </Route>
 

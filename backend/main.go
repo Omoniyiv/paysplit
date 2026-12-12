@@ -218,6 +218,7 @@ func main() {
 				ar.Use(auth.RequireAdmin)
 				ar.Get("/transfers", transferHandler.ListForAdmin)
 				ar.Post("/transfers/{id}/authorize", transferHandler.Authorize)
+				ar.Post("/transfers/{id}/resend-otp", transferHandler.ResendOTP)
 			})
 		})
 	})

@@ -45,6 +45,9 @@ type Provider interface {
 	SendTransfer(ctx context.Context, req TransferRequest) (TransferResult, error)
 	TransferStatus(ctx context.Context, reference string) (TransferResult, error)
 	AuthorizeTransfer(ctx context.Context, reference, otp string) (TransferResult, error)
+
+	ResendTransferOTP(ctx context.Context, reference string) error
+
 }
 
 // ErrProviderUnavailable: no answer (network, outage, rate limit). Safe to try again later.

@@ -10,7 +10,7 @@ import { formatBps, formatDateTime, formatNaira } from '../lib/money'
 import type { ExecutionDetail } from '../lib/types'
 
 // Transfers in these states are finished (or waiting on a person), so there's no point re-checking.
-const SETTLED = ['successful', 'failed', 'reversed', 'awaiting_authorization']
+const SETTLED = ['success', 'successful', 'failed', 'reversed', 'awaiting_authorization']
 
 export default function SplitDetailPage() {
   const { id = '' } = useParams()
