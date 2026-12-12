@@ -1,0 +1,385 @@
+# PaySplit: Build Notes
+
+A study guide to everything in this project: **what** was built, **why** it was built that way, and
+**how to research it yourself**. The explanations use village pictures on purpose. Read them slowly; each
+one maps to a real engineering idea.
+
+> Newest work is at the bottom (the "Step log"). Part 1 explains the big ideas once, so the steps can stay short.
+
+---
+
+## Contents
+
+1. [The big picture](#1-the-big-picture)
+2. [The tools and why each was chosen](#2-the-tools-and-why-each-was-chosen)
+3. [Big ideas, explained once](#3-big-ideas-explained-once)
+4. [How the code is organised](#4-how-the-code-is-organised)
+5. [Every API route](#5-every-api-route)
+6. [Step log](#6-step-log)
+7. [Decisions, trade-offs and known gaps](#7-decisions-trade-offs-and-known-gaps)
+8. [Mistakes we made and what they taught us](#8-mistakes-we-made-and-what-they-taught-us)
+9. [How to run everything](#9-how-to-run-everything)
+10. [How to research on your own](#10-how-to-research-on-your-own)
+
+---
+
+## 1. The big picture
+
+PaySplit gives each user a **salary account number**. When an employer pays salary into it, PaySplit
+**splits** the money by the user's rules, for example "10% to Savings, ₦100,000 to Mama, ₦200,000 to Emergency".
+- **Wallets** are pockets kept inside PaySplit.
+- **Beneficiaries** are real bank accounts that receive a **bank transfer**.
+
+**The village picture.** Salary is the **harvest** arriving at the village store. The **rules** are the
+elders' sharing plan. **Wallets** are baskets kept in the family storehouse. **Beneficiaries** are other
+villages that receive goats by messenger. The **ledger** is the record book written in ink.
+
+Everything runs in **sandbox** (test) mode: **no real money moves.**
+
+```
+Browser (React) ──/api──▶ Go server ──▶ PostgreSQL (Neon)
+                              │
+                              ├──▶ Dojah    (identity: BVN/NIN + selfie)
+                              ├──▶ Monnify  (salary accounts, transfers)
+                              └──▶ Brevo    (emails)
+Monnify ──webhook──▶ Go server   (Monnify "knocks" to say money arrived)
+```
+
+---
+
+## 2. The tools and why each was chosen
+
+| Tool | Job | Why this one | Learn it |
+|---|---|---|---|
+| **Go** | Backend language | Simple, fast, strong standard library, one binary to deploy | go.dev/tour |
+| **chi** | Web router | Small, uses Go's normal `net/http`, good middleware | github.com/go-chi/chi |
+| **pgx / pgxpool** | Talk to PostgreSQL | The fastest, most complete Postgres driver for Go | github.com/jackc/pgx |
+| **goose** | Database migrations | Plain SQL files, run in order, versions recorded | github.com/pressly/goose |
+| **PostgreSQL (Neon)** | Database | Transactions and constraints protect money; Neon is free and hosted | neon.tech/docs |
+| **bcrypt** | Password hashing | Slow on purpose, so stolen hashes are hard to crack | `golang.org/x/crypto/bcrypt` |
+| **React + Vite + TypeScript** | Frontend | Components; Vite is fast; TypeScript catches mistakes before running | react.dev, vite.dev |
+| **Tailwind CSS v4** | Styling | Style in the markup; design tokens from Figma in `@theme` | tailwindcss.com |
+| **React Router** | Pages and addresses | Standard for React apps | reactrouter.com |
+| **TanStack Query** | Fetching and caching server data | Handles loading, errors, retries and refreshing | tanstack.com/query |
+| **Dojah** | KYC (identity checks) | Nigerian BVN/NIN with selfie match; free sandbox | docs.dojah.io |
+| **Monnify** | Reserved accounts and transfers | Sandbox allowed reserved accounts and transfers (Paystack refused both in test mode; see §7) | developers.monnify.com |
+| **Brevo** | Email | Free tier, simple HTTP API | developers.brevo.com |
+| **Cloudflare quick tunnel** | Public address for local webhooks | Free, no account needed | developers.cloudflare.com |
+
+---
+
+## 3. Big ideas, explained once
+
+### 3.1 Money is counted in kobo, never with decimals
+₦1 = 100 kobo, and every amount is a **whole number** (`BIGINT`). Computers store decimals approximately
+(`0.1 + 0.2` is not exactly `0.3`), and with money "approximately" is a bug. Percentages are **basis points**:
+1% = 100 bps, 12.5% = 1250 bps.
+*Village:* count cowries one by one; never "about a handful".
+*Research:* "floating point money problem", "basis points".
+
+### 3.2 The double-entry ledger (the record book in ink)
+Every money movement is a **transaction** with at least two **entries**. Debits must equal credits, so
+money is never created or lost.
+- Tables: `ledger_accounts`, `ledger_transactions`, `ledger_entries`.
+- Database **triggers** make entries **append-only**: no editing, no erasing.
+- A **deferred constraint trigger** checks each transaction balances before it is saved.
+- Balances are **calculated from entries**, never stored, so they can't drift.
+
+*Village:* when a basket moves from the store to Mama's house, the scribe writes "store −1" **and**
+"Mama +1" in ink. Mistakes are fixed with a **new** line, never by scratching out an old one.
+*Research:* "double-entry bookkeeping for developers", "append-only ledger".
+
+### 3.3 Idempotency (the tally stick)
+A request that might be sent twice (a double-click, a network retry, a webhook resent) carries a unique key.
+The server remembers keys it has handled and does the work **at most once**.
+- Run Now uses `idempotency_key`.
+- Webhooks are de-duplicated by `UNIQUE(provider, provider_reference)`.
+- Admin Pay salary uses `SIM|ADMIN|<user>|<key>`.
+
+*Village:* the messenger carries a carved stick. If he comes twice with the same stick, the treasurer pays once.
+*Research:* "idempotency key API design" (Stripe's article is excellent).
+
+### 3.4 Database transactions and row locks
+Steps that must succeed **together** run inside a transaction (all or nothing). `SELECT … FOR UPDATE`
+**holds** a row so two requests can't change the same user's money at the same time.
+*Village:* only one person may hold the storehouse key at a time.
+*Research:* "PostgreSQL SELECT FOR UPDATE", "ACID transactions".
+
+### 3.5 Sessions and cookies
+After login, the server creates a random token, stores only its **SHA-256 hash**, and gives the browser the
+token in an **HttpOnly, SameSite=Lax** cookie (also **Secure** on https). JavaScript can't read it, which
+protects against XSS theft.
+*Village:* a wristband. The gate keeps a list of wristband fingerprints, not the wristbands themselves.
+*Research:* "HttpOnly cookie", "SameSite cookie", "session vs JWT".
+
+### 3.6 Passwords are hashed with bcrypt
+The real password is never stored, only a slow one-way **hash** (cost 12). That's why nobody (us
+included) can "recover" a password. It can only be **reset** (`cmd/set-password` for local testing).
+*Village:* the blacksmith keeps a wax print of each key, not the key.
+
+### 3.7 Ports and adapters (Appendix B)
+Business code talks to **interfaces** (`kyc.Provider`, `payments.Provider`), not to Dojah or Monnify directly.
+Each company gets an **adapter**. Swapping providers means writing one new adapter.
+- A provider being **down** (`ErrProviderUnavailable`) is treated differently from a provider **refusing** (`ProviderError`).
+
+*Village:* the market has a standard basket size; any weaver whose baskets fit can sell there.
+*Research:* "hexagonal architecture", "ports and adapters".
+
+### 3.8 Webhooks, signatures and reconciliation
+Monnify **calls our server** when salary arrives.
+- We check the **HMAC-SHA512 signature** in the `monnify-signature` header (a forged knock gets 401).
+- Then we **ask Monnify's own record** (`VerifyPayIn`) before believing the letter.
+- `SIM|` references are allowed only when `ALLOW_SIMULATED_PAYINS=true` (Monnify's simulator blocked us).
+
+*Village:* a messenger says "the harvest arrived". We check the chief's seal, then walk to the store to look.
+
+### 3.9 The split engine
+`split.Plan()` is a **pure function** (no database), so it's easy to test.
+- Rules run by **priority** (1 first); equal priorities run oldest first.
+- Percentages are taken from the **original salary**, rounded **down**.
+- A rule that can't be paid in **full** is **skipped**, never part-paid. Later rules still get their turn.
+
+One automatic split per salary (unique index); a **sweeper** retries every minute. **Run Now** shows a
+**preview** first and refuses if the balance changed since (`preview_outdated`).
+
+### 3.10 The transfer worker
+Bank transfers happen in the background.
+- The worker **claims** jobs with `FOR UPDATE SKIP LOCKED` and retries with **backoff** (30s, 1m, 2m … up to 32m).
+- Before resending, it **asks Monnify** what happened.
+- **Success** → the ledger is settled and the ₦35 fee is booked as PaySplit's expense.
+- **Failure** → the ledger is **reversed**: money returns to the salary account.
+- Transfers **snapshot** the beneficiary's bank details when created, so editing a beneficiary later can't redirect money already on its way.
+
+### 3.11 Never trust the browser
+The browser can hide buttons, but the **server** enforces every rule: login, KYC (`RequireKYCApproved`),
+admin (`RequireAdmin`), ownership (another user's id returns **404**), the 100% cap on percentages.
+*Village:* the curtain is in the browser; the lock is on the server.
+
+### 3.12 Server data in React: TanStack Query
+Each piece of server data has a **query key** (for example `['wallets']`). After a change, we
+**invalidate** that key and React Query fetches fresh data. `setQueryData` puts a known answer straight in.
+*Research:* TanStack Query docs, "Query Keys" and "Invalidations from Mutations".
+
+### 3.13 Accessibility (WCAG) habits used everywhere
+Every input has a `<label>`. Errors are linked with `aria-describedby`. Dialogs use the browser's `<dialog>`
+(keyboard focus stays inside, Escape closes). Charts include a hidden table. Status uses words, not only
+colours. There's a "Skip to main content" link.
+*Research:* "WCAG 2.2 quick reference", "MDN ARIA".
+
+---
+
+## 4. How the code is organised
+
+```
+backend/
+  main.go                  wiring: config, database, handlers, routes, background jobs
+  cmd/simulate-salary      dev tool: send a signed, simulated salary webhook
+  cmd/set-password         dev tool: set a new password for a test account
+  internal/
+    config      reads .env (sandbox guards: no live keys)
+    db          connects; runs migrations (SQL files embedded in the binary)
+    httpx       JSON helpers, client IP, UUID check
+    audit       writes who-did-what to audit_log
+    email       Brevo sender (or prints to the terminal)
+    auth        sign-up, verify email, login/logout, sessions, RequireUser/KYC/Admin
+    profile     country and phone (Nigerian number rules)
+    kyc         Dojah adapter, region router, verification handler
+    payments    Monnify adapter: accounts, webhooks, transfers, name enquiry
+    salary      salary account, payday, recording pay-ins
+    webhooks    receives Monnify's webhook
+    ledger      double-entry posting and balances
+    money       naira formatting
+    destinations wallets, beneficiaries, bank list
+    rules       split rules (draft/active/paused, 100% guard)
+    split       Plan(), engine, Run Now, history
+    transfers   worker, admin authorize/resend, reconcile
+    activity    unified activity list, CSV export, monthly insights
+    admin       admin overview, users, sandbox Pay salary
+frontend/src/
+  lib/          api client, types, money formatting, plan copy, categories
+  components/   layout, ui kit, dialogs, charts, tables
+  pages/        one file per screen
+docs/BUILD_NOTES.md   (this file)
+```
+
+---
+
+## 5. Every API route
+
+| Method | Route | Who | What |
+|---|---|---|---|
+| GET | `/health` | anyone | server and database alive? |
+| POST | `/api/webhooks/monnify` | Monnify (signed) | salary arrived |
+| POST | `/api/auth/register`, `/verify-email`, `/resend-verification`, `/login`, `/logout` | public (10/min) | accounts |
+| GET | `/api/me` | user | who am I |
+| PUT | `/api/me/profile` | user | country and phone |
+| GET/POST | `/api/kyc` | user (POST 5 per 10 min) | status / verify identity |
+| GET | `/api/salary-account` | user | account, balance, payday |
+| POST | `/api/salary-account` | KYC-approved | open the account (BVN/NIN re-entry) |
+| PUT | `/api/me/salary-day` | user | payday |
+| GET | `/api/banks`, `/api/banks/resolve` | user | bank list / name enquiry |
+| CRUD | `/api/wallets`, `/api/beneficiaries` | user | destinations |
+| CRUD | `/api/rules`; POST `/{id}/activate` (KYC), `/{id}/pause` | user | split rules |
+| GET | `/api/splits`, `/api/splits/preview`, `/api/splits/{id}` | user | history, preview, detail |
+| POST | `/api/splits/run` | KYC-approved | Run Now (idempotent) |
+| GET | `/api/activity`, `/api/activity/export`, `/api/insights` | user | unified activity, CSV, monthly totals |
+| GET | `/api/admin/overview`, `/api/admin/users`, `/api/admin/transfers` | admin | admin screens |
+| POST | `/api/admin/users/{id}/pay-salary` | admin, sandbox only | simulated salary |
+| POST | `/api/admin/transfers/{id}/authorize`, `/resend-otp` | admin | OTP approval |
+
+---
+
+## 6. Step log
+
+Each step lists **what**, **why**, **files**, and **how it was tested**.
+
+### Backend foundations
+- **Project setup:** Go module, chi router, middleware (RequestID, client IP, Logger, Recoverer), `/health`.
+  Neon database; goose migrations embedded with `go:embed`. `.env` is **gitignored**. (We once pushed it by
+  mistake: we reset the Neon password and untracked it with `git rm --cached`.)
+- **Ledger (00002):** accounts, transactions, entries; append-only and balance triggers; unit tests.
+- **Auth (00003):** register (bcrypt 12), email verification tokens (random, stored hashed, expire),
+  login/logout with cookie sessions, `audit_log`, rate limit 10/min on `/auth/*`.
+  - *Tested:* sign-up, verification email via Brevo, login, logout, 429 after too many tries.
+- **Profile:** country `NG` + phone normalised to `+234…`.
+- **KYC (00004):** Dojah liveness + BVN/NIN selfie match; only a **masked** id is stored (`222*****222`).
+  Sandbox test numbers: BVN `22222222222`, NIN `70123456789`.
+- **Salary account (00005):** Monnify reserved account. The user must **re-enter** the BVN/NIN, and it must
+  match the masked verified one. Two account numbers (Sterling, Wema).
+- **Salary payments (00006) and the webhook:** signature check, reconciliation, simulated pay-ins, the
+  `cmd/simulate-salary` tool, "salary received" email.
+- **Destinations (00007):** wallets (each has its own ledger account); beneficiaries (10-digit NUBAN, one per
+  bank account).
+- **Rules (00008):** draft → active → paused; one rule per destination; active percentages ≤ 100%.
+- **Split engine (00009):** `Plan()`, automatic split per salary, sweeper, Run Now with preview and
+  idempotency, history.
+  - *Tested:* the brief's ₦600,000 example → ₦410,000 split, ₦190,000 left.
+- **Transfer worker (00010, 00011):** claim, send, check, settle/reverse, emails, admin OTP authorize,
+  snapshot of bank details.
+
+### Frontend
+- **F1 Auth screens:** landing, sign-up (client checks mirror the server), check email (60s resend
+  cooldown), verify email (guard against React StrictMode running effects twice), login (safe `next`
+  redirect: no open redirects).
+- **F2 App shell and KYC:** top navigation, skip link, 3-step KYC with **webcam selfie**
+  (`getUserMedia` → canvas → JPEG), upload fallback, the camera switched off in the effect cleanup.
+- **F3 Dashboard v1:** open salary account, payday, Run Now dialog (preview → confirm with idempotency key
+  → result), recent splits.
+  - Fixed a **clock bug**: history used the laptop's clock vs the database's clock (see §8).
+- **F4 My Wallet:** wallet targets, beneficiaries with **live account-name lookup**, safe remove.
+- **F5 Split Rules:** form, activate/pause/delete, 100% guard shown, "Try a salary" (a TypeScript copy of `Plan()`).
+- **F6 Transactions:** history with paging (`next_before` cursor, `encodeURIComponent` for `+` in times),
+  split detail with "left before", transfer references, live refresh while transfers run.
+- **F7 Admin transfers:** OTP authorize and resend; **reconcile** when Monnify already closed a transfer.
+  - Found and fixed the wrong status endpoint (see §8).
+
+### A1 Admin area (Figma: Admin Login, Overview, Manage Users)
+- **What:** a separate `/admin` area with its own login (refuses non-admins), overview stats, the user list
+  (search, filters, pages) and **sandbox Pay salary**.
+- **Why Pay salary:** it records a salary through the **same code path** as a real Monnify payment
+  (`RecordPayIn`), marked `simulated`, so the demo works in the browser without the blocked simulator.
+- **Files:** `backend/internal/admin/admin.go`, `main.go`; `AdminLoginPage`, `AdminOverviewPage`,
+  `AdminUsersPage`, `RequireAdmin`, `AdminLayout`, `StatCard`, `KycBadge`.
+- **SQL ideas:** `COUNT(*) OVER ()` gives the total and the page in one query; `LEFT JOIN LATERAL` fetches
+  "the latest X for each user"; `likeEscaper` makes `%` and `_` in searches literal.
+- **Admins are never created by sign-up.** The first admin is set in the database by the operator.
+
+### D1 Dashboard to Figma
+- **What:** dark hero with a **notification card that shows your next step**, Export (CSV) and Create Wallet,
+  the onboarding banner, balance with hide/show, account details window, Split Allocation, Total in Wallets,
+  Expected Next Split Run with **fund status**, the **cash-flow chart**, the **salary partition ring**,
+  **Recent Activity & Splits** (search and filters), and the Wallets panel.
+- **New backend (`internal/activity`):**
+  - `GET /api/activity`: one list built from three tables with `UNION ALL`: salary payments (money in),
+    wallet allocations (moved inside PaySplit), transfers (money out).
+  - `GET /api/activity/export`: the same list as CSV. Cells starting with `= + - @` get a `'` prefix,
+    which stops **CSV injection** (a cell running as an Excel formula).
+  - `GET /api/insights`: totals per month. `generate_series` creates a row for every month, so empty
+    months show as zero. Months are counted in `APP_TIMEZONE`.
+- **Charts without a library:** hand-written SVG. The cash-flow chart is **diverging** (wallets up,
+  beneficiaries down). The ring uses `stroke-dasharray` to draw arcs. Each chart has a hidden table for
+  screen readers.
+- **Top bar:** the name pill now opens **account details** (Figma), with **Log out → confirm** (Figma).
+- **Differences from Figma, on purpose:**
+  - The notification is real (your next step), not "Lorem ipsum".
+  - The search and bell icons were left out, because they would be buttons that do nothing.
+  - "View Profile" will be added when the Profile page is built.
+
+---
+
+## 7. Decisions, trade-offs and known gaps
+
+- **Monnify instead of Paystack.** Paystack test mode returned `403 feature_unavailable` for dedicated
+  virtual accounts (support confirmed: live mode only) and refused transfer recipients. Monnify's sandbox
+  supports both.
+- **Simulated salaries.** Monnify's web simulator blocked us ("you have been blocked") on every browser
+  and on a phone. We built a signed simulator tool and later the admin Pay salary button. Real-payment
+  reconciliation (`VerifyPayIn`) is written and wired but couldn't be exercised end to end.
+- **OTP on transfers.** The Monnify sandbox requires an emailed OTP per transfer, so we built admin
+  authorize, resend and reconcile. A request to disable OTP for API transfers was sent to Monnify support.
+- **Fees.** Monnify charges ₦35 per transfer. PaySplit absorbs it (booked as `system_provider_fees`).
+- **Transfer status by polling.** The worker asks Monnify; Monnify's disbursement webhook is not implemented.
+- **Identity match.** Opening the salary account compares the re-entered BVN/NIN with the stored **masked**
+  value (first and last digits), because the full number is never stored.
+- **Email sender.** Brevo with a Gmail sender works for testing; a custom domain is needed for good deliverability.
+- **Sign-up differs from Figma:** password and confirm-password were added (PRD FR-01).
+- **Admin login:** "Remember for 30 days" and "Forgot password" from Figma are not built (no fake controls).
+- **Not built yet (planned):** see the gap table in the conversation and the next steps below.
+
+---
+
+## 8. Mistakes we made and what they taught us
+
+| What happened | Lesson |
+|---|---|
+| `.env` pushed to GitHub | Rotate secrets immediately; `.gitignore` first; `git rm --cached`; check `git status` before pushing |
+| Secrets visible in screenshots | Close `.env` before sharing your screen |
+| Brevo rejected the sender | The sender must match the verified address exactly (a dot mattered) |
+| 404s from an old server still running | One named terminal per process; `Get-NetTCPConnection` to find who holds a port |
+| Deprecated `RealIP` / `LimitByIP` | Read deprecation notices; use the recommended replacement |
+| A beneficiary edit redirected pending money | Snapshot payment details at the moment of commitment |
+| Splits missing from history | **Two clocks**: never compare the app's clock with the database's; let one decide |
+| `'successful'` vs `'success'` | The frontend must use the backend's exact words |
+| Transfers stuck "awaiting approval" | Providers expire things; reconcile against the provider's record |
+| Wrong Monnify status endpoint | Check the official docs; test against reality, not assumptions |
+| Duplicated `if … {` after pasting | Format the file (Shift+Alt+F); trust `go build` over editor squiggles |
+| Built from Figma only loosely | Agree up front whether a design is a reference or a specification |
+
+---
+
+## 9. How to run everything
+
+```powershell
+# Terminal 1: backend
+cd backend
+go run .
+
+# Terminal 2: frontend
+cd frontend
+npm run dev            # http://localhost:5173
+
+# Terminal 3: public tunnel for Monnify webhooks (the URL changes each time)
+cloudflared tunnel --url http://localhost:8080
+
+# Checks
+go build ./...         # backend compiles
+go test ./...          # backend unit tests
+npm run build          # frontend type-checks and builds
+
+# Dev tools
+go run ./cmd/simulate-salary ...          # signed simulated salary
+go run ./cmd/set-password you@example.com
+```
+
+Test accounts: `lemme2080@gmail.com` (admin, verified, salary account, rules) and `curt86172@gmail.com` (user).
+
+---
+
+## 10. How to research on your own
+
+1. **Official docs first** (go.dev, react.dev, tanstack.com, postgresql.org, the provider's API docs).
+2. **Search the exact error text** in quotes, plus the library name.
+3. **Read the library's README and its GitHub issues.**
+4. **Make a tiny experiment** (a 10-line program) before changing the real project.
+5. **Ask "what could go wrong with money here?"** Double sends, races, wrong totals, stuck states.
+6. **Check the result yourself:** `go build`, `go test`, `npm run build`, and look at the screen.

@@ -66,4 +66,14 @@ export function formatBps(bps: number) {
   return `${bpsToInput(bps)}%`
 }
 
+// 6500000 kobo → "₦65K": short labels for chart axes.
+const compact = new Intl.NumberFormat('en-NG', { notation: 'compact', maximumFractionDigits: 1 })
+export function formatNairaCompact(kobo: number) {
+  return (kobo < 0 ? '-₦' : '₦') + compact.format(Math.abs(kobo) / 100)
+}
 
+// "2026-12" → "Dec 26"
+export function formatMonth(ym: string) {
+  const [y, m] = ym.split('-').map(Number)
+  return new Date(y, m - 1, 1).toLocaleDateString('en-NG', { month: 'short', year: '2-digit' })
+}

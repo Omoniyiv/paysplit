@@ -1,0 +1,262 @@
+// Package activity is the user's money diary: every salary that came in, every split into a wallet,
+// and every bank transfer that went out, in one list. It also adds up totals per month for charts.
+// It only READS. Nothing here moves money.
+package activity
+
+import (
+	"encoding/csv"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"paysplit/internal/auth"
+	"paysplit/internal/httpx"
+)
+
+type Handler struct {
+	Pool     *pgxpool.Pool
+	Timezone string // e.g. "Africa/Lagos": months are counted in the user's local time
+}
+
+type Item struct {
+	Kind        string    `json:"kind"` // salary | wallet | transfer
+	ID          string    `json:"id"`
+	ExecutionID *string   `json:"execution_id"`
+	Title       string    `json:"title"`
+	Destination string    `json:"destination"`
+	Category    string    `json:"category"`
+	AmountKobo  int64     `json:"amount_kobo"`
+	Direction   string    `json:"direction"` // in | internal | out
+	Status      string    `json:"status"`
+	Reference   string    `json:"reference"`
+	Simulated   bool      `json:"simulated"`
+	OccurredAt  time.Time `json:"occurred_at"`
+}
+
+// The three kinds of event, written as one list. UNION ALL stacks the rows of each SELECT.
+const itemsCTE = `
+WITH items AS (
+  SELECT 'salary'::text AS kind, p.id::text AS id, NULL::text AS execution_id,
+         'Salary received'::text AS title, 'Salary account'::text AS destination, 'salary'::text AS category,
+         p.amount_kobo, 'in'::text AS direction, 'success'::text AS status,
+         p.provider_reference AS reference, p.simulated, p.received_at AS occurred_at
+    FROM salary_payments p
+   WHERE p.user_id = $1
+  UNION ALL
+  SELECT 'wallet', a.id::text, a.execution_id::text,
+         'Split to ' || a.destination_name, a.destination_name, COALESCE(w.category, 'other'),
+         a.allocated_kobo, 'internal', 'success',
+         'SPL-' || upper(left(replace(a.id::text, '-', ''), 12)), false, a.created_at
+    FROM split_allocations a
+    JOIN split_executions e ON e.id = a.execution_id
+    LEFT JOIN wallets w ON w.id = a.wallet_id
+   WHERE e.user_id = $1 AND a.destination_type = 'wallet' AND a.status = 'successful' AND a.allocated_kobo > 0
+  UNION ALL
+  SELECT 'transfer', t.id::text, a.execution_id::text,
+         'Transfer to ' || t.beneficiary_name, t.beneficiary_name || ' · ' || t.bank_name, COALESCE(b.category, 'other'),
+         t.amount_kobo, 'out', t.status, t.reference, false, t.created_at
+    FROM transfers t
+    JOIN split_allocations a ON a.id = t.allocation_id
+    LEFT JOIN beneficiaries b ON b.id = t.beneficiary_id
+   WHERE t.user_id = $1
+)`
+
+const itemsFilter = `
+ WHERE ($2::text = 'all' OR kind = $2::text)
+   AND ($3::text = '' OR title ILIKE '%' || $3::text || '%'
+                      OR reference ILIKE '%' || $3::text || '%'
+                      OR category ILIKE '%' || $3::text || '%')`
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func readFilters(r *http.Request) (kind, search string) {
+	kind = r.URL.Query().Get("type")
+	if kind != "salary" && kind != "wallet" && kind != "transfer" {
+		kind = "all"
+	}
+	search = strings.TrimSpace(r.URL.Query().Get("search"))
+	if len(search) > 100 {
+		search = search[:100]
+	}
+	return kind, likeEscaper.Replace(search)
+}
+
+func scanItem(s interface{ Scan(...any) error }, extra ...any) (Item, error) {
+	var it Item
+	dest := []any{&it.Kind, &it.ID, &it.ExecutionID, &it.Title, &it.Destination, &it.Category,
+		&it.AmountKobo, &it.Direction, &it.Status, &it.Reference, &it.Simulated, &it.OccurredAt}
+	return it, s.Scan(append(dest, extra...)...)
+}
+
+// List: GET /api/activity?type=all|salary|wallet|transfer&search=&page=1&limit=10
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFrom(r.Context())
+	kind, search := readFilters(r)
+	page, err := strconv.Atoi(r.URL.Query().Get("page"))
+	if err != nil || page < 1 {
+		page = 1
+	}
+	limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
+	if err != nil || limit < 1 || limit > 50 {
+		limit = 10
+	}
+
+	rows, err := h.Pool.Query(r.Context(),
+		itemsCTE+`SELECT *, COUNT(*) OVER () FROM items`+itemsFilter+
+			` ORDER BY occurred_at DESC, id LIMIT $4 OFFSET $5`,
+		user.ID, kind, search, limit, (page-1)*limit)
+	if err != nil {
+		internalError(w, "list activity", err)
+		return
+	}
+	defer rows.Close()
+
+	items := []Item{}
+	var total int64
+	for rows.Next() {
+		it, err := scanItem(rows, &total)
+		if err != nil {
+			internalError(w, "scan activity", err)
+			return
+		}
+		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		internalError(w, "list activity", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": total, "page": page, "page_size": limit})
+}
+
+// Export: GET /api/activity/export?type=&search= : the same list as a CSV statement.
+func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFrom(r.Context())
+	kind, search := readFilters(r)
+
+	rows, err := h.Pool.Query(r.Context(),
+		itemsCTE+`SELECT * FROM items`+itemsFilter+` ORDER BY occurred_at DESC, id LIMIT 5000`,
+		user.ID, kind, search)
+	if err != nil {
+		internalError(w, "export activity", err)
+		return
+	}
+	defer rows.Close()
+
+	loc, err := time.LoadLocation(h.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition",
+		fmt.Sprintf(`attachment; filename="paysplit-statement-%s.csv"`, time.Now().In(loc).Format("2006-01-02")))
+	w.Header().Set("Cache-Control", "no-store")
+
+	out := csv.NewWriter(w)
+	_ = out.Write([]string{"Date", "Reference", "Type", "Description", "Category", "Direction", "Amount (NGN)", "Status", "Sandbox"})
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			log.Printf("export activity scan: %v", err)
+			break // headers are already sent; stop rather than write a broken line
+		}
+		_ = out.Write([]string{
+			it.OccurredAt.In(loc).Format("2006-01-02 15:04"),
+			safeCell(it.Reference),
+			it.Kind,
+			safeCell(it.Title),
+			it.Category,
+			it.Direction,
+			fmt.Sprintf("%d.%02d", it.AmountKobo/100, it.AmountKobo%100),
+			it.Status,
+			strconv.FormatBool(it.Simulated),
+		})
+	}
+	out.Flush()
+}
+
+// safeCell stops "CSV injection": a cell starting with = + - @ could run as a formula in Excel.
+func safeCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
+}
+
+// ---------- Insights: totals for charts ----------
+
+type MonthTotals struct {
+	Month         string `json:"month"` // "2026-12"
+	SalaryInKobo  int64  `json:"salary_in_kobo"`
+	ToWalletsKobo int64  `json:"to_wallets_kobo"`
+	ToBenefKobo   int64  `json:"to_beneficiaries_kobo"`
+}
+
+// Insights: GET /api/insights?months=9
+func (h *Handler) Insights(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFrom(r.Context())
+	months, err := strconv.Atoi(r.URL.Query().Get("months"))
+	if err != nil || months < 1 || months > 24 {
+		months = 9
+	}
+
+	// generate_series makes one row per month, so months with no activity still appear (as zero).
+	rows, err := h.Pool.Query(r.Context(), `
+		WITH m AS (
+		  SELECT generate_series(
+		           date_trunc('month', now() AT TIME ZONE $2) - ($3::int - 1) * interval '1 month',
+		           date_trunc('month', now() AT TIME ZONE $2),
+		           interval '1 month') AS month)
+		SELECT to_char(m.month, 'YYYY-MM'),
+		       COALESCE((SELECT SUM(p.amount_kobo) FROM salary_payments p
+		                  WHERE p.user_id = $1
+		                    AND date_trunc('month', p.received_at AT TIME ZONE $2) = m.month), 0)::bigint,
+		       COALESCE((SELECT SUM(a.allocated_kobo) FROM split_allocations a
+		                   JOIN split_executions e ON e.id = a.execution_id
+		                  WHERE e.user_id = $1 AND a.destination_type = 'wallet' AND a.status = 'successful'
+		                    AND date_trunc('month', a.created_at AT TIME ZONE $2) = m.month), 0)::bigint,
+		       COALESCE((SELECT SUM(t.amount_kobo) FROM transfers t
+		                  WHERE t.user_id = $1 AND t.status NOT IN ('failed', 'reversed')
+		                    AND date_trunc('month', t.created_at AT TIME ZONE $2) = m.month), 0)::bigint
+		  FROM m ORDER BY m.month`,
+		user.ID, h.Timezone, months)
+	if err != nil {
+		internalError(w, "insights", err)
+		return
+	}
+	defer rows.Close()
+
+	series := []MonthTotals{}
+	for rows.Next() {
+		var mt MonthTotals
+		if err := rows.Scan(&mt.Month, &mt.SalaryInKobo, &mt.ToWalletsKobo, &mt.ToBenefKobo); err != nil {
+			internalError(w, "scan insights", err)
+			return
+		}
+		series = append(series, mt)
+	}
+	if err := rows.Err(); err != nil {
+		internalError(w, "insights", err)
+		return
+	}
+
+	var activeRules int64
+	if err := h.Pool.QueryRow(r.Context(),
+		`SELECT COUNT(*) FROM split_rules WHERE user_id = $1 AND status = 'active' AND archived_at IS NULL`,
+		user.ID).Scan(&activeRules); err != nil {
+		internalError(w, "count active rules", err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"months": series, "active_rules": activeRules})
+}
+
+func internalError(w http.ResponseWriter, what string, err error) {
+	log.Printf("%s: %v", what, err)
+	httpx.WriteError(w, http.StatusInternalServerError, "internal_error",
+		"Something went wrong on our side. Please try again.")
+}

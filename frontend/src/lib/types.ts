@@ -197,3 +197,29 @@ export type AdminUser = {
 }
 
 export type AdminUserList = { items: AdminUser[]; total: number; page: number; page_size: number }
+
+export type ActivityItem = {
+  kind: 'salary' | 'wallet' | 'transfer'
+  id: string
+  execution_id: string | null
+  title: string
+  destination: string
+  category: string
+  amount_kobo: number
+  direction: 'in' | 'internal' | 'out'
+  status: string
+  reference: string
+  simulated: boolean
+  occurred_at: string
+}
+
+export type ActivityList = { items: ActivityItem[]; total: number; page: number; page_size: number }
+
+export type MonthTotals = {
+  month: string // "2026-12"
+  salary_in_kobo: number
+  to_wallets_kobo: number
+  to_beneficiaries_kobo: number
+}
+
+export type Insights = { months: MonthTotals[]; active_rules: number }

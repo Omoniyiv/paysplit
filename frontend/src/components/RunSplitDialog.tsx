@@ -45,6 +45,8 @@ export function RunSplitDialog({ onClose }: { onClose: () => void }) {
       queryClient.invalidateQueries({ queryKey: ['salary-account'] })
       queryClient.invalidateQueries({ queryKey: ['wallets'] })
       queryClient.invalidateQueries({ queryKey: ['splits'] })
+      queryClient.invalidateQueries({ queryKey: ['activity'] })
+      queryClient.invalidateQueries({ queryKey: ['insights'] })
     },
   })
   const outdated = run.error instanceof ApiError && run.error.code === 'preview_outdated'

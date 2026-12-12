@@ -31,6 +31,7 @@ import (
 	"paysplit/internal/split"
 	"paysplit/internal/transfers"
 	"paysplit/internal/admin"
+	"paysplit/internal/activity"
 )
 
 func main() {
@@ -128,6 +129,8 @@ func main() {
 		log.Println("WARNING: simulated pay-ins are allowed (development only)")
 	}
 
+	activityHandler := &activity.Handler{Pool: pool, Timezone: cfg.AppTimezone}
+
 	adminHandler := &admin.Handler{
 		Pool:           pool,
 		Salary:         salaryReceiver,
@@ -186,6 +189,10 @@ func main() {
 			p.With(auth.RequireKYCApproved).Post("/salary-account", salaryHandler.Provision)
 
 			p.Get("/banks", destHandler.ListBanks)
+
+			p.Get("/activity", activityHandler.List)
+			p.Get("/activity/export", activityHandler.Export)
+			p.Get("/insights", activityHandler.Insights)
 
 			p.Route("/wallets", func(wr chi.Router) {
 				wr.Get("/", destHandler.ListWallets)

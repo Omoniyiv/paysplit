@@ -1,11 +1,9 @@
 
 
-import { Link, NavLink, Outlet, useNavigate } from 'react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link, NavLink, Outlet } from 'react-router'
 import { Logo } from './Logo'
-import { Button } from './ui'
+import { AccountMenu } from './AccountMenu'
 import { useMe } from '../lib/auth'
-import { api } from '../lib/api'
 
 const links = [
   { to: '/app', label: 'Dashboard', end: true },
@@ -16,16 +14,6 @@ const links = [
 
 export function AppLayout() {
   const me = useMe()
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const logout = useMutation({
-    mutationFn: () => api.post('/auth/logout'),
-    onSuccess: () => {
-      queryClient.clear()
-      navigate('/login', { replace: true })
-    },
-  })
-  const firstName = me.data?.first_name ?? ''
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -56,17 +44,7 @@ export function AppLayout() {
               </NavLink>
             ))}
           </nav>
-          <div className="flex items-center gap-2">
-            <span className="hidden items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5 text-sm sm:inline-flex">
-              <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-brand-100 font-semibold text-brand-700">
-                {firstName.charAt(0).toUpperCase()}
-              </span>
-              {firstName}
-            </span>
-            <Button variant="secondary" className="h-10" loading={logout.isPending} onClick={() => logout.mutate()}>
-              Log out
-            </Button>
-          </div>
+          <div className="flex items-center gap-2">{me.data && <AccountMenu user={me.data} />}</div>
         </div>
       </header>
       <main id="main" className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
