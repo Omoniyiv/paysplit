@@ -53,8 +53,13 @@ export default function WalletsPage() {
   const tab: Tab = params.get('tab') === 'beneficiaries' ? 'beneficiaries' : 'wallets'
   const wallets = useQuery({ queryKey: ['wallets'], queryFn: () => api.get<Wallet[]>('/wallets') })
   const beneficiaries = useQuery({ queryKey: ['beneficiaries'], queryFn: () => api.get<Beneficiary[]>('/beneficiaries') })
-  const [walletForm, setWalletForm] = useState<{ wallet?: Wallet } | null>(params.get('create') === '1' ? {} : null)
-  const [beneficiaryForm, setBeneficiaryForm] = useState<{ id?: string } | null>(null)
+  const [walletForm, setWalletForm] = useState<{ wallet?: Wallet } | null>(
+    tab === 'wallets' && params.get('create') === '1' ? {} : null,
+  )
+  // ?tab=beneficiaries&create=1 (from the rule form's "Add a beneficiary" link) opens the add form at once.
+  const [beneficiaryForm, setBeneficiaryForm] = useState<{ id?: string } | null>(
+    tab === 'beneficiaries' && params.get('create') === '1' ? {} : null,
+  )
   const [removing, setRemoving] = useState<Removal | null>(null)
   const [moving, setMoving] = useState<Wallet | null>(null)
 

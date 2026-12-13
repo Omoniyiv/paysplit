@@ -140,7 +140,8 @@ export function Card({ title, children, className = '' }: { title: string; child
 
 
 
-type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & { label: string; error?: string; hint?: string }
+// hint may hold a link (for example "Add a beneficiary" when a list is empty).
+type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & { label: string; error?: string; hint?: ReactNode }
 
 export function SelectField({ label, error, hint, id, className = '', children, ...rest }: SelectProps) {
   const autoId = useId()

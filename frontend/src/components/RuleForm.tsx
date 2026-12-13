@@ -288,9 +288,25 @@ export function RuleFields({
           rule
             ? 'To send money somewhere else, delete this rule and create a new one.'
             : list.length === 0
-              ? destType === 'wallet'
-                ? "You don't have any wallets yet. Create one on the My Wallet page first."
-                : "You haven't added any beneficiaries yet. Add one on the My Wallet page first."
+              ? // A link instead of a dead end. After saving, the form's "Create Rule" button
+                // comes back here with the new wallet or beneficiary already chosen.
+                destType === 'wallet'
+                ? (
+                    <>
+                      You don't have any wallets yet.{' '}
+                      <Link to="/app/wallets?create=1" className="font-medium text-brand-600 underline">
+                        Create a wallet
+                      </Link>
+                    </>
+                  )
+                : (
+                    <>
+                      You haven't added any beneficiaries yet.{' '}
+                      <Link to="/app/wallets?tab=beneficiaries&create=1" className="font-medium text-brand-600 underline">
+                        Add a beneficiary
+                      </Link>
+                    </>
+                  )
               : list.every((d) => taken.has(d.id))
                 ? `Every ${destType === 'wallet' ? 'wallet' : 'beneficiary'} already has a rule. Each one can have only one.`
                 : undefined

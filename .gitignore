@@ -4,3 +4,5 @@ node_modules/
 dist/
 .env
 *.exe
+# Private notes for recording the demo video (kept on this computer only)
+docs/DEMO_SCRIPT.md

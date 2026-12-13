@@ -932,6 +932,12 @@ had no provider for "NG". Fix: add the keys in Render. The message was misleadin
 settings to set. *Lesson:* a setting that's missing in one environment should fail loudly, not look like a user
 problem; compare every name in `.env.example` with the host's settings after deploying.
 
+**Fix: empty destination list was a dead end** (found while testing live). In Create Split Rule, a user with no
+beneficiaries saw only "No beneficiaries yet". The hint under the box now links to **Add a beneficiary** / **Create a
+wallet** (`/app/wallets?tab=beneficiaries&create=1` or `?create=1`), which opens the add form at once; after saving,
+its **Create Rule** button returns to the rule form with the new destination chosen (`?new=beneficiary:<id>`).
+`SelectField`'s `hint` now accepts a link (`ReactNode`).
+
 **Checked after deploy:** "Allocated This Month" showing ₦20,000 on a ₦5,000 rule is correct: the rule was
 ₦15,000 for the first salary of the month and ₦5,000 for the second (confirmed from `split_allocations`).
 
