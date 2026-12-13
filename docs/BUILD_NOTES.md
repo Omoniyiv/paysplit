@@ -878,6 +878,9 @@ from Figma. These changes close every gap found. Owner's decisions are marked âœ
   `#salary-account`, but the onboarding window stayed open on top. Now it closes the window, scrolls to the
   "Open salary account" box (`scroll-mt-24` keeps it below the top bar) and puts the cursor in the BVN box.
   Tested in a real browser with Playwright.
+- **"Paid" is clickable** (found while testing the live site): Figma's green "Paid" hid the Pay salary button, so an
+  employee could not be paid twice in one month for testing. "Paid" still looks the same, but clicking it opens the
+  Pay salary window, which notes that the employee was already paid this month.
 - **All full activity tables** (Transactions, Transfer History, admin Financial Activity and Wallet activity) now
   use Figma's small one-line rows: long destinations and dates end in "â€¦" (hover shows them whole). The dashboard's
   short list keeps its larger text.

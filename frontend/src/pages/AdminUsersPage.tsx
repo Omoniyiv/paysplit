@@ -181,7 +181,20 @@ function UsersList() {
                       <td className="px-3 py-3">
                         <div className="flex items-center justify-end gap-2">
                           {u.paid_this_month ? (
-                            <span className="text-green-600">Paid</span>
+                            // Looks like Figma's green "Paid". Clicking it still lets an admin record another
+                            // sandbox salary (useful for testing); the window says they were already paid.
+                            u.has_salary_account && simulation ? (
+                              <button
+                                type="button"
+                                onClick={() => setPaying(u)}
+                                title="Already paid this month. Click to record another sandbox salary."
+                                className="text-green-600 hover:underline"
+                              >
+                                Paid
+                              </button>
+                            ) : (
+                              <span className="text-green-600">Paid</span>
+                            )
                           ) : (
                             u.has_salary_account &&
                             simulation && (
@@ -280,6 +293,12 @@ function PaySalaryDialog({ user, onClose }: { user: AdminUser; onClose: () => vo
           Sandbox only: no real money moves. This records a salary exactly as a real bank payment would, so the user's
           split rules run on it.
         </Alert>
+        {user.paid_this_month && (
+          <Alert tone="info">
+            {user.first_name} already received a salary this month. Paying again records a second salary, and their split
+            rules run again on it.
+          </Alert>
+        )}
         {error && Object.keys(error.fields).length === 0 && <Alert>{error.message}</Alert>}
         <TextField
           label="Salary amount"
