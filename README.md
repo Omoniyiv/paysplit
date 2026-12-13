@@ -227,5 +227,6 @@ docs/
 
 ## Documentation
 
+- [`docs/TOOL_CHOICES.md`](docs/TOOL_CHOICES.md): why each tool was chosen, the alternatives, and the costs.
 - [`docs/BUILD_NOTES.md`](docs/BUILD_NOTES.md): how and why everything was built, every API route, the decisions
   and trade-offs, and the mistakes we learned from.

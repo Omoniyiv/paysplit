@@ -925,6 +925,13 @@ tested with `cmd/simulate-salary -url https://paysplit-3q0u.onrender.com/api/web
 Monnify-shaped message sealed with the sandbox secret key (HMAC-SHA512, `monnify-signature`), reference `SIM|…`.
 The live server answered 200, recorded the salary and ran the split.
 
+**Found by a real tester:** KYC said "not available for your country" on the live site. Cause: Render was missing
+`DOJAH_APP_ID` / `DOJAH_SECRET_KEY`, and `main.go` only adds the Nigerian provider when both are set, so the router
+had no provider for "NG". Fix: add the keys in Render. The message was misleading, so `kyc/handler.go` now answers
+503 "Identity verification is temporarily unavailable" for a supported country with no provider, and logs which
+settings to set. *Lesson:* a setting that's missing in one environment should fail loudly, not look like a user
+problem; compare every name in `.env.example` with the host's settings after deploying.
+
 **Checked after deploy:** "Allocated This Month" showing ₦20,000 on a ₦5,000 rule is correct: the rule was
 ₦15,000 for the first salary of the month and ₦5,000 for the second (confirmed from `split_allocations`).
 
