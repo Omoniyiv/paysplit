@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -141,6 +142,21 @@ func main() {
 		router.Use(middleware.ClientIPFromXFFTrustedProxies(cfg.TrustedProxyHops))
 	} else {
 		router.Use(middleware.ClientIPFromRemoteAddr)
+	}
+	// Temporary check for TRUSTED_PROXY_HOPS: with LOG_FORWARDED=true, each GET /api/me writes the
+	// "forwarded for" list to the log, so we can count the middlemen (Vercel, Cloudflare, Render).
+	// Turn it off again once TRUSTED_PROXY_HOPS is right: the log line contains the visitor's IP.
+	if os.Getenv("LOG_FORWARDED") == "true" {
+		router.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/me" {
+					log.Printf("forwarded check: hops=%d chosen=%q xff=%q cf=%q vercel=%q remote=%q",
+						cfg.TrustedProxyHops, httpx.ClientIP(r), r.Header.Get("X-Forwarded-For"),
+						r.Header.Get("CF-Connecting-IP"), r.Header.Get("X-Vercel-Forwarded-For"), r.RemoteAddr)
+				}
+				next.ServeHTTP(w, r)
+			})
+		})
 	}
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
