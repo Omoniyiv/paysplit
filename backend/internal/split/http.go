@@ -1,5 +1,3 @@
-
-
 package split
 
 import (
@@ -25,18 +23,18 @@ type Handler struct {
 // ---------- Views (what the browser receives) ----------
 
 type ExecutionSummary struct {
-	ID                   string    `json:"id"`
-	Trigger              string    `json:"trigger"`
-	Status               string    `json:"status"`
-	Note                 *string   `json:"note"`
-	SalaryPaymentID      *string   `json:"salary_payment_id"`
-	BaseKobo             int64     `json:"base_kobo"`
-	AvailableKobo        int64     `json:"available_kobo"`
-	AllocatedKobo        int64     `json:"allocated_kobo"`
-	RemainingKobo        int64     `json:"remaining_kobo"`
-	ToWalletsKobo        int64     `json:"to_wallets_kobo"`
-	ToBeneficiariesKobo  int64     `json:"to_beneficiaries_kobo"`
-	CreatedAt            time.Time `json:"created_at"`
+	ID                  string    `json:"id"`
+	Trigger             string    `json:"trigger"`
+	Status              string    `json:"status"`
+	Note                *string   `json:"note"`
+	SalaryPaymentID     *string   `json:"salary_payment_id"`
+	BaseKobo            int64     `json:"base_kobo"`
+	AvailableKobo       int64     `json:"available_kobo"`
+	AllocatedKobo       int64     `json:"allocated_kobo"`
+	RemainingKobo       int64     `json:"remaining_kobo"`
+	ToWalletsKobo       int64     `json:"to_wallets_kobo"`
+	ToBeneficiariesKobo int64     `json:"to_beneficiaries_kobo"`
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 type AllocationView struct {
@@ -188,6 +186,15 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	// Later pages: only splits older than the last one already shown.
 	query := summarySelect
 	args := []any{user.ID}
+	// ?payment_id= finds the run(s) for one salary payment (used after an admin's sandbox pay-in).
+	if v := r.URL.Query().Get("payment_id"); v != "" {
+		if !httpx.IsUUID(v) {
+			httpx.WriteValidation(w, map[string]string{"payment_id": "Not a valid payment id."})
+			return
+		}
+		args = append(args, v)
+		query += ` AND e.salary_payment_id = $` + strconv.Itoa(len(args))
+	}
 	if v := r.URL.Query().Get("before"); v != "" {
 		t, err := time.Parse(time.RFC3339Nano, v)
 		if err != nil {
@@ -195,7 +202,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		args = append(args, t)
-		query += ` AND e.created_at < $2`
+		query += ` AND e.created_at < $` + strconv.Itoa(len(args))
 	}
 	args = append(args, limit)
 	query += ` GROUP BY e.id ORDER BY e.created_at DESC LIMIT $` + strconv.Itoa(len(args))

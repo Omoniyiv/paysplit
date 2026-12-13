@@ -1,13 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Spinner, TextField } from '../components/ui'
-import { Modal } from '../components/Modal'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { Alert, Spinner } from '../components/ui'
+import { PaySalaryDialog } from '../components/PaySalaryDialog'
 import { StatCard } from '../components/StatCard'
 import { SearchBox } from '../components/SearchBox'
 import { Pagination } from '../components/Pagination'
-import { api, ApiError } from '../lib/api'
-import { formatDateTime, formatNaira, humanize, koboToInput, ordinal, parseNaira } from '../lib/money'
+import { api } from '../lib/api'
+import { formatDateTime, formatNaira, humanize, ordinal } from '../lib/money'
 import type { AdminOverview, AdminUser, AdminUserList } from '../lib/types'
 
 const FILTERS = [
@@ -26,6 +26,15 @@ function toFilter(v: string | null): Filter {
 export default function AdminUsersPage() {
   const [params] = useSearchParams()
   return <UsersList key={`${params.get('search') ?? ''}|${params.get('filter') ?? ''}`} />
+}
+
+// Why an employee can't receive an admin pay-in (PRD FR-30), or null when they can.
+// Only verified users with an open salary account are eligible.
+function payBlock(u: AdminUser, simulation: boolean): string | null {
+  if (u.kyc_status !== 'approved') return 'Not verified'
+  if (!u.has_salary_account) return 'No salary account'
+  if (!simulation) return 'Sandbox pay-ins off'
+  return null
 }
 
 const eyeIcon = (
@@ -195,17 +204,19 @@ function UsersList() {
                             ) : (
                               <span className="text-green-600">Paid</span>
                             )
+                          ) : payBlock(u, simulation) ? (
+                            // PRD FR-30: a user who can't be paid isn't selectable, and the reason is shown.
+                            <span className="whitespace-nowrap text-[11px] text-slate-500" title="This employee can't receive a salary pay-in yet">
+                              {payBlock(u, simulation)}
+                            </span>
                           ) : (
-                            u.has_salary_account &&
-                            simulation && (
-                              <button
-                                type="button"
-                                onClick={() => setPaying(u)}
-                                className="whitespace-nowrap rounded-md bg-brand-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-600"
-                              >
-                                Pay salary
-                              </button>
-                            )
+                            <button
+                              type="button"
+                              onClick={() => setPaying(u)}
+                              className="whitespace-nowrap rounded-md bg-brand-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-600"
+                            >
+                              Pay salary
+                            </button>
                           )}
                           <Link
                             to={`/admin/users/${u.id}`}
@@ -236,95 +247,5 @@ function UsersList() {
 
       {paying && <PaySalaryDialog user={paying} onClose={() => setPaying(null)} />}
     </div>
-  )
-}
-
-function PaySalaryDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const [amount, setAmount] = useState(koboToInput(user.expected_salary_kobo ?? 60000000))
-  const [payer, setPayer] = useState('')
-  const [localError, setLocalError] = useState('')
-  const [key] = useState(() => crypto.randomUUID()) // the tally stick for this window
-
-  const pay = useMutation({
-    mutationFn: (kobo: number) =>
-      api.post<{ payment_id: string; duplicate: boolean; amount_kobo: number }>(`/admin/users/${user.id}/pay-salary`, {
-        amount_kobo: kobo,
-        idempotency_key: key,
-        payer_name: payer.trim(),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-overview'] })
-      queryClient.invalidateQueries({ queryKey: ['admin-users'] })
-      queryClient.invalidateQueries({ queryKey: ['admin-recent-payments'] })
-    },
-  })
-  const error = pay.error instanceof ApiError ? pay.error : null
-
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    const kobo = parseNaira(amount)
-    if (kobo === null || kobo <= 0) {
-      setLocalError('Enter an amount like 600,000.')
-      return
-    }
-    setLocalError('')
-    pay.mutate(kobo)
-  }
-
-  if (pay.data) {
-    return (
-      <Modal title="Salary recorded" onClose={onClose}>
-        <Alert tone="success">
-          {formatNaira(pay.data.amount_kobo)} was paid into {user.first_name}'s salary account (sandbox).{' '}
-          {pay.data.duplicate
-            ? 'This was already recorded, so nothing was added twice.'
-            : 'Their active split rules will run within a minute.'}
-        </Alert>
-        <Button className="mt-6 w-full" onClick={onClose}>Done</Button>
-      </Modal>
-    )
-  }
-
-  return (
-    <Modal title={`Pay salary to ${user.first_name} ${user.last_name}`} onClose={onClose} busy={pay.isPending}>
-      <form noValidate onSubmit={submit} className="space-y-5">
-        <Alert tone="info">
-          Sandbox only: no real money moves. This records a salary exactly as a real bank payment would, so the user's
-          split rules run on it.
-        </Alert>
-        {user.paid_this_month && (
-          <Alert tone="info">
-            {user.first_name} already received a salary this month. Paying again records a second salary, and their split
-            rules run again on it.
-          </Alert>
-        )}
-        {error && Object.keys(error.fields).length === 0 && <Alert>{error.message}</Alert>}
-        <TextField
-          label="Salary amount"
-          inputMode="decimal"
-          leading="₦"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          error={localError || error?.fields.amount_kobo}
-        />
-        <TextField
-          label="Sender name (optional)"
-          placeholder="e.g Talent Nation Ltd"
-          maxLength={100}
-          value={payer}
-          onChange={(e) => setPayer(e.target.value)}
-          error={error?.fields.payer_name}
-          hint="Who the payment appears to come from. Use it to test rules that only apply to a specific sender."
-        />
-        <p className="text-sm text-slate-500">
-          Into {user.salary_bank_name} {user.salary_account_masked}
-        </p>
-        <div className="grid grid-cols-2 gap-3">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={pay.isPending}>Cancel</Button>
-          <Button type="submit" loading={pay.isPending}>Pay salary</Button>
-        </div>
-      </form>
-    </Modal>
   )
 }

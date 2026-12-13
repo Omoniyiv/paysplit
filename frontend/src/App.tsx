@@ -17,6 +17,7 @@ import BeneficiaryDetailPage from './pages/BeneficiaryDetailPage'
 import RulesPage from './pages/RulesPage'
 import TransactionsPage from './pages/TransactionsPage'
 import AdminTransfersPage from './pages/AdminTransfersPage'
+import AdminSalaryPaymentsPage from './pages/AdminSalaryPaymentsPage'
 import { RequireAdmin } from './components/RequireAdmin'
 import { AdminLayout } from './components/AdminLayout'
 import AdminLoginPage from './pages/AdminLoginPage'
@@ -64,6 +65,7 @@ export default function App() {
           <Route path="/admin/users/:id" element={<AdminUserPage />} />
           <Route path="/admin/settings" element={<AdminSettingsPage />} />
           <Route path="/admin/transfers" element={<AdminTransfersPage />} />
+          <Route path="/admin/salary-payments" element={<AdminSalaryPaymentsPage />} />
         </Route>
       </Route>
 

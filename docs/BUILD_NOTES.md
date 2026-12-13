@@ -236,6 +236,8 @@ docs/BUILD_NOTES.md   (this file)
 | GET | `/api/activity`, `/api/activity/export`, `/api/insights` | user | unified activity, CSV, monthly totals |
 | GET | `/api/admin/overview`, `/api/admin/users`, `/api/admin/transfers` | admin | admin screens |
 | GET | `/api/admin/recent-users?search=`, `/api/admin/recent-payments?search=` | admin | Overview boxes: newest 5 matching + total count |
+| GET | `/api/admin/salary-payments?search=&split_status=&from=&to=&page=` | admin | every salary payment + its split result (FR-31) |
+| GET | `/api/admin/users/{id}/view/splits[?payment_id=]`, `/view/splits/{id}` | admin | a user's split runs, read-only (FR-32) |
 | POST | `/api/admin/users/{id}/pay-salary` | admin, sandbox only | simulated salary (optional `payer_name`) |
 | POST | `/api/admin/transfers/{id}/authorize`, `/resend-otp` | admin | OTP approval |
 
@@ -940,6 +942,31 @@ its **Create Rule** button returns to the rule form with the new destination cho
 
 **Checked after deploy:** "Allocated This Month" showing ₦20,000 on a ₦5,000 rule is correct: the rule was
 ₦15,000 for the first salary of the month and ₦5,000 for the second (confirmed from `split_allocations`).
+
+### PRD1 Admin pay-in review, split result and Salary Payments (PRD FR-30, FR-31, FR-32)
+
+**Why:** a check against the PRD (v1.2) found admin requirements the Figma doesn't show. The owner chose to build
+these "Must have" items even though the screens aren't in Figma:
+
+- **FR-32, before paying:** the Pay salary window (now `components/PaySalaryDialog.tsx`) shows the employee's salary
+  account and **active split rules in priority order** (destination, method, value), read through the admin's
+  read-only view (`/admin/users/{id}/view/rules`).
+- **FR-32, after paying:** the window shows **the split that salary started**: each rule's requested and allocated
+  amount, destination, status (with the skipped reason), what's left on the salary account, and the overall status
+  (`components/SplitRunResult.tsx`). The split starts a moment after the salary is recorded, so
+  `lib/splitRun.ts` asks again every 2 seconds (up to 40 s) using `GET /api/splits?payment_id=`.
+- **New admin view routes:** `/admin/users/{id}/view/splits` and `/view/splits/{id}`: the user's own split-history
+  handlers through the existing read-only `ViewAs` window (GET only, audited like the others).
+- **FR-31:** new page **Salary Payments** (`/admin/salary-payments`, API `GET /api/admin/salary-payments`): every
+  salary payment, newest first, searchable by employee/email/Pay ID/reference, filterable by date range (whole days
+  in Lagos time) and split result (including "not run yet"), 10 per page. Each opens a window with the provider
+  reference, the account (last 4 digits only) and the split result. Linked from the Overview ("View Full Ledger"
+  and the Total Salary Paid card's ›).
+- **FR-30:** Manage Users shows why an employee can't be paid ("Not verified", "No salary account", "Sandbox
+  pay-ins off") instead of just hiding the button.
+- **Not done (owner's choice):** FR-32's "through the payment provider". The Pay salary button still builds the
+  pay-in event inside the server and records it with the same code a webhook uses; Monnify's simulator is blocked
+  from our network.
 
 ---
 

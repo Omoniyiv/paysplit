@@ -261,6 +261,7 @@ func main() {
 				ar.Get("/overview", adminHandler.Overview)
 				ar.Get("/recent-users", adminHandler.RecentUsers)
 				ar.Get("/recent-payments", adminHandler.RecentPayments)
+				ar.Get("/salary-payments", adminHandler.SalaryPayments)
 				ar.Get("/users", adminHandler.Users)
 				ar.Get("/users/{userID}", adminHandler.UserDetail)
 				ar.With(adminHandler.ActAs).Delete("/users/{userID}/beneficiaries/{id}", destHandler.DeleteBeneficiary)
@@ -271,6 +272,8 @@ func main() {
 					v.Get("/activity/{kind}/{id}", activityHandler.Detail)
 					v.Get("/insights", activityHandler.Insights)
 					v.Get("/rules", rulesHandler.List)
+					v.Get("/splits", splitHandler.List)     // ?payment_id= finds the run a pay-in started
+					v.Get("/splits/{id}", splitHandler.Get) // each rule's requested/allocated amount and status
 					v.Get("/wallets", destHandler.ListWallets)
 					v.Get("/beneficiaries", destHandler.ListBeneficiaries)
 					v.Get("/salary-account", salaryHandler.Get)

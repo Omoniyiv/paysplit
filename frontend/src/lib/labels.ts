@@ -48,3 +48,17 @@ export const ACTIVITY_STATUS: Record<string, { label: string; cls: string }> = {
 export function activityStatus(status: string) {
   return ACTIVITY_STATUS[status] ?? { label: humanize(status), cls: 'bg-slate-100 text-slate-700' }
 }
+
+// The overall result of a split run (admin Pay salary result and Salary Payments page).
+const RUN_STATUS: Record<string, { label: string; cls: string }> = {
+  successful: { label: 'Completed', cls: 'bg-green-50 text-green-700' },
+  partially_completed: { label: 'Partly completed', cls: 'bg-amber-50 text-amber-800' },
+  pending: { label: 'In progress', cls: 'bg-brand-50 text-brand-700' },
+  failed: { label: 'Failed', cls: 'bg-red-50 text-red-700' },
+  skipped: { label: 'Nothing split', cls: 'bg-slate-100 text-slate-700' },
+}
+
+export function runStatus(status: string | null) {
+  if (status === null) return { label: 'Not run yet', cls: 'bg-slate-100 text-slate-600' }
+  return RUN_STATUS[status] ?? { label: humanize(status), cls: 'bg-slate-100 text-slate-700' }
+}

@@ -43,8 +43,12 @@ Sign in at `/admin/login` with the demo admin account from the submission. Admin
 - see totals, the newest employees and salary payments (**Overview**);
 - search and filter all employees, open any employee's read-only view (transactions, rules, wallets,
   beneficiaries, KYC), and download salary receipts (**Manage Users**);
-- record a **sandbox salary** for an employee (**Pay salary**, or click a green **Paid** to pay again). This
-  creates exactly what a real bank transfer would, so the employee's rules run on it;
+- record a **sandbox salary** for an employee (**Pay salary**, or click a green **Paid** to pay again). The window
+  first shows the employee's salary account and active split rules, and afterwards the split result rule by rule
+  (requested and allocated amounts, skipped reasons, what's left, overall status). Employees who can't be paid show
+  why ("Not verified", "No salary account");
+- see **every salary payment** on the platform (**Salary Payments**, from the Overview's "View Full Ledger"), filter
+  by employee, date and split result, and open one to see its provider reference and split;
 - approve sandbox bank transfers that need an OTP (**Transfers**).
 
 Admins can't be created through sign-up. An existing account is promoted in the database.

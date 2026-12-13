@@ -218,6 +218,27 @@ export type AdminUser = {
 
 export type AdminUserList = { items: AdminUser[]; total: number; page: number; page_size: number }
 
+// Every salary payment on the platform (admin Salary Payments page, PRD FR-31).
+export type AdminSalaryPayment = {
+  id: string
+  user_id: string
+  first_name: string
+  last_name: string
+  email: string
+  pay_id: string
+  reference: string // the provider's reference
+  provider: string
+  account_number: string | null
+  amount_kobo: number
+  settled_kobo: number
+  simulated: boolean
+  received_at: string
+  split_execution_id: string | null
+  split_status: string | null // null: the split hasn't run (yet)
+}
+
+export type AdminSalaryPaymentList = { items: AdminSalaryPayment[]; total: number; page: number; page_size: number }
+
 export type ActivityItem = {
   kind: 'salary' | 'wallet' | 'withdrawal' | 'transfer'
   id: string

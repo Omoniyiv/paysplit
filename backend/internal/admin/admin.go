@@ -173,6 +173,108 @@ func (h *Handler) RecentPayments(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
 
+// ---------- All salary payments (PRD FR-31) ----------
+
+type salaryPaymentRow struct {
+	ID               string    `json:"id"`
+	UserID           string    `json:"user_id"`
+	FirstName        string    `json:"first_name"`
+	LastName         string    `json:"last_name"`
+	Email            string    `json:"email"`
+	PayID            string    `json:"pay_id"`
+	Reference        string    `json:"reference"` // the provider's own reference for this payment
+	Provider         string    `json:"provider"`
+	AccountNumber    *string   `json:"account_number"`
+	AmountKobo       int64     `json:"amount_kobo"`
+	SettledKobo      int64     `json:"settled_kobo"`
+	Simulated        bool      `json:"simulated"`
+	ReceivedAt       time.Time `json:"received_at"`
+	SplitExecutionID *string   `json:"split_execution_id"`
+	SplitStatus      *string   `json:"split_status"` // null: the split hasn't run (yet)
+}
+
+var splitStatusFilter = map[string]bool{
+	"successful": true, "partially_completed": true, "failed": true, "pending": true, "skipped": true, "none": true,
+}
+
+var dayPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
+// SalaryPayments: GET /api/admin/salary-payments?search=&split_status=&from=YYYY-MM-DD&to=YYYY-MM-DD&page=
+// Every salary payment on the platform, newest first, with the result of the split it started.
+// search matches the employee's name or email, the Pay ID or the provider reference.
+// from/to are whole days in the app's time zone (to is included).
+func (h *Handler) SalaryPayments(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	errs := map[string]string{}
+	status := q.Get("split_status")
+	if status != "" && !splitStatusFilter[status] {
+		errs["split_status"] = "Unknown split status."
+	}
+	from, to := q.Get("from"), q.Get("to")
+	if from != "" && !dayPattern.MatchString(from) {
+		errs["from"] = "Use a date like 2026-12-01."
+	}
+	if to != "" && !dayPattern.MatchString(to) {
+		errs["to"] = "Use a date like 2026-12-31."
+	}
+	if len(errs) > 0 {
+		httpx.WriteValidation(w, errs)
+		return
+	}
+	page, _ := strconv.Atoi(q.Get("page"))
+	if page < 1 {
+		page = 1
+	}
+
+	rows, err := h.Pool.Query(r.Context(), `
+		SELECT p.id, p.user_id, u.first_name, u.last_name, u.email,
+		       'pay-sal-' || left(p.id::text, 4), p.provider_reference, p.provider, p.account_number,
+		       p.amount_kobo, p.settled_kobo, p.simulated, p.received_at,
+		       x.id, x.status, COUNT(*) OVER ()
+		  FROM salary_payments p
+		  JOIN users u ON u.id = p.user_id
+		  LEFT JOIN LATERAL (
+		       SELECT e.id, e.status FROM split_executions e
+		        WHERE e.salary_payment_id = p.id
+		        ORDER BY e.created_at DESC LIMIT 1) x ON true
+		 WHERE ($1::text = '' OR u.email ILIKE '%' || $1::text || '%'
+		                      OR (u.first_name || ' ' || u.last_name) ILIKE '%' || $1::text || '%'
+		                      OR ('pay-sal-' || left(p.id::text, 4)) ILIKE '%' || $1::text || '%'
+		                      OR p.provider_reference ILIKE '%' || $1::text || '%')
+		   AND ($2::text = '' OR ($2::text = 'none' AND x.id IS NULL) OR x.status = $2::text)
+		   AND ($3::text = '' OR p.received_at >= ($3::text::date)::timestamp AT TIME ZONE $5::text)
+		   AND ($4::text = '' OR p.received_at < ($4::text::date + 1)::timestamp AT TIME ZONE $5::text)
+		 ORDER BY p.received_at DESC
+		 LIMIT $6 OFFSET $7`,
+		cleanSearch(r), status, from, to, h.tz(), pageSize, (page-1)*pageSize)
+	if err != nil {
+		internalError(w, "admin salary payments", err)
+		return
+	}
+	defer rows.Close()
+
+	items := []salaryPaymentRow{}
+	var total int64
+	for rows.Next() {
+		var p salaryPaymentRow
+		if err := rows.Scan(&p.ID, &p.UserID, &p.FirstName, &p.LastName, &p.Email,
+			&p.PayID, &p.Reference, &p.Provider, &p.AccountNumber,
+			&p.AmountKobo, &p.SettledKobo, &p.Simulated, &p.ReceivedAt,
+			&p.SplitExecutionID, &p.SplitStatus, &total); err != nil {
+			internalError(w, "scan salary payment", err)
+			return
+		}
+		items = append(items, p)
+	}
+	if err := rows.Err(); err != nil {
+		internalError(w, "admin salary payments", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"items": items, "total": total, "page": page, "page_size": pageSize,
+	})
+}
+
 // ---------- Manage users ----------
 
 type userRow struct {

@@ -62,7 +62,7 @@ export default function AdminOverviewPage() {
           />
           <StatCard
             title="Total Salary Paid"
-            to="/admin/users"
+            to="/admin/salary-payments"
             value={formatNaira(o.total_salary_kobo)}
             note={`disbursed to ${o.paid_users} employee${o.paid_users === 1 ? '' : 's'}`}
           />
@@ -238,8 +238,8 @@ function RecentPayments() {
       footer={
         <>
           <span>Showing {items.length} of {list.data?.total ?? 0} activity entries</span>
-          {/* There is no separate ledger screen in Figma; Manage Users shows each employee's total paid. */}
-          <MoreLink to="/admin/users">View Full Ledger</MoreLink>
+          {/* Every salary payment, with filters and each split's result (PRD FR-31). */}
+          <MoreLink to="/admin/salary-payments">View Full Ledger</MoreLink>
         </>
       }
     >
