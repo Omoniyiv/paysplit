@@ -129,6 +129,7 @@ func main() {
 		Salary:         salaryReceiver,
 		Splitter:       splitEngine,
 		AllowSimulated: cfg.AllowSimulatedPayins,
+		Timezone:       cfg.AppTimezone,
 	}
 
 	destHandler := &destinations.Handler{Pool: pool}
@@ -242,6 +243,8 @@ func main() {
 				ar.Post("/transfers/{id}/authorize", transferHandler.Authorize)
 				ar.Post("/transfers/{id}/resend-otp", transferHandler.ResendOTP)
 				ar.Get("/overview", adminHandler.Overview)
+				ar.Get("/recent-users", adminHandler.RecentUsers)
+				ar.Get("/recent-payments", adminHandler.RecentPayments)
 				ar.Get("/users", adminHandler.Users)
 				ar.Get("/users/{userID}", adminHandler.UserDetail)
 				ar.With(adminHandler.ActAs).Delete("/users/{userID}/beneficiaries/{id}", destHandler.DeleteBeneficiary)

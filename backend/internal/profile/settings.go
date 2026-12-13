@@ -114,11 +114,36 @@ func (req *detailsRequest) validate(locked bool, current Settings) (string, map[
 	if req.phoneOptional && strings.TrimSpace(req.Phone) == "" {
 		return "", errs
 	}
-	phone, ok := NormalizeNigerianPhone(req.Phone)
+	phone, ok := NormalizePhone(req.Phone)
 	if !ok {
-		errs["phone"] = "Enter a valid Nigerian mobile number, for example 0803 123 4567."
+		errs["phone"] = "Enter a valid phone number, for example 0803 123 4567."
 	}
 	return phone, errs
+}
+
+// NormalizePhone: the Settings phone field has a country-code picker (Figma "+1 ▾").
+// A Nigerian number may be written any usual way (0803…, 234803…, +234 803…).
+// Any other country's number arrives as "+<code><number>": we keep 8 to 15 digits (the world standard, E.164).
+func NormalizePhone(raw string) (string, bool) {
+	s := strings.Map(func(c rune) rune {
+		if c == ' ' || c == '-' || c == '(' || c == ')' {
+			return -1
+		}
+		return c
+	}, strings.TrimSpace(raw))
+	if !strings.HasPrefix(s, "+") || strings.HasPrefix(s, "+234") {
+		return NormalizeNigerianPhone(s)
+	}
+	d := s[1:]
+	if len(d) < 8 || len(d) > 15 || d[0] == '0' {
+		return "", false
+	}
+	for _, c := range d {
+		if c < '0' || c > '9' {
+			return "", false
+		}
+	}
+	return "+" + d, true
 }
 
 func (h *Handler) UpdateDetails(w http.ResponseWriter, r *http.Request) {

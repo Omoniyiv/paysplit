@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Alert, Spinner } from './ui'
 import { Pagination } from './Pagination'
+import { TickBox } from './TickBox'
+import { useTicks } from '../lib/ticks'
 import { ReceiptDialog } from './ReceiptDialog'
 import { api } from '../lib/api'
 import { categoryStyle } from '../lib/categories'
@@ -98,6 +100,7 @@ export function ActivityTable({
     placeholderData: keepPreviousData,
   })
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.page_size)) : 1
+  const ticks = useTicks(list.data?.items.map((it) => `${it.kind}-${it.id}`) ?? [])
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5">
@@ -165,6 +168,11 @@ export function ActivityTable({
               <caption className="sr-only">{title}. Select a row's name to see its details.</caption>
               <thead className="text-slate-500">
                 <tr className="border-b border-slate-100">
+                  {!compact && (
+                    <th scope="col" className="w-8 py-2 pr-3">
+                      <TickBox checked={ticks.all} indeterminate={ticks.some} onChange={ticks.toggleAll} label="Tick every row on this page" />
+                    </th>
+                  )}
                   {!compact && <th scope="col" className="py-2 pr-4 font-medium">Reference</th>}
                   <th scope="col" className="py-2 pr-4 font-medium">{compact ? 'Destination / Rule' : 'Destination'}</th>
                   <th scope="col" className="py-2 pr-4 font-medium">Category</th>
@@ -180,6 +188,15 @@ export function ActivityTable({
                   const cat = categoryStyle(it.category)
                   return (
                     <tr key={`${it.kind}-${it.id}`} onClick={() => setOpen(it)} className="cursor-pointer border-b border-slate-50 hover:bg-slate-50">
+                      {!compact && (
+                        <td className="py-3 pr-3">
+                          <TickBox
+                            checked={ticks.has(`${it.kind}-${it.id}`)}
+                            onChange={() => ticks.toggle(`${it.kind}-${it.id}`)}
+                            label={`Tick ${it.title}`}
+                          />
+                        </td>
+                      )}
                       {!compact && (
                         <td className="max-w-40 truncate py-3 pr-4 font-mono text-xs text-slate-500" title={it.reference}>
                           {it.reference}

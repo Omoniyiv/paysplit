@@ -235,6 +235,7 @@ docs/BUILD_NOTES.md   (this file)
 | POST | `/api/splits/run` | KYC-approved | Run Now (idempotent) |
 | GET | `/api/activity`, `/api/activity/export`, `/api/insights` | user | unified activity, CSV, monthly totals |
 | GET | `/api/admin/overview`, `/api/admin/users`, `/api/admin/transfers` | admin | admin screens |
+| GET | `/api/admin/recent-users?search=`, `/api/admin/recent-payments?search=` | admin | Overview boxes: newest 5 matching + total count |
 | POST | `/api/admin/users/{id}/pay-salary` | admin, sandbox only | simulated salary (optional `payer_name`) |
 | POST | `/api/admin/transfers/{id}/authorize`, `/resend-otp` | admin | OTP approval |
 
@@ -803,6 +804,53 @@ that had been missed, the following were put back to the design:
   `backend/internal/activity/analytics.go`, `backend/internal/activity/analytics_test.go`.
 - **Kept on purpose:** the admin **Transfers** tab (not in Figma). Without it, sandbox bank transfers waiting for
   Monnify's one-time code could never be approved.
+
+### S4 Admin Overview and Manage Users matched to Figma; tick boxes; phone country code
+
+**Why:** a line-by-line check of the admin screenshots showed the Overview and Manage Users list still differed
+from Figma. These changes close every gap found. Owner's decisions are marked ✔.
+
+- **Overview cards:** Figma's small text ("Enrolled Employees" + "Browse/view all", "Pending compliance ID review",
+  "disbursed to N employees") and the › on each card. The › on Verified / Pending opens Manage Users already
+  filtered (`/admin/users?filter=verified`).
+- **Counts are employees only:** admins are left out of every count and list (Figma counts "employees").
+- **Recent Users box:** Search box, columns Employee · Joined · Verification · Status · Action (👁 opens the user),
+  footer "Showing 5 of N activity entries" + "View Full List ›".
+  - ✔ **Status shows "Active"** for everyone: PaySplit has no way to suspend an account.
+- **Recent Salary payment box:** Search box, columns Employee · Pay ID · Status ("Completed") · Amount · Action.
+  - **Pay ID** is `pay-sal-` + the first 4 characters of the payment's id (Figma "pay-sal-8374"). The long
+    provider reference is still on the receipt.
+  - **⬇ (download)** opens that salary's receipt (the same "Transaction Details" window users see), whose Export
+    button saves it as a PDF. It reads through the admin's read-only `ViewAs` window, so nothing new can change data.
+  - ✔ **"View Full Ledger ›"** goes to Manage Users: Figma has no ledger screen, and Manage Users already shows each
+    employee's "Total Amount paid".
+- **Search for the two boxes** needs the server (5 rows on screen, but the search covers everyone), so there are two
+  new routes, `GET /api/admin/recent-users?search=` and `/recent-payments?search=`. Each returns the newest 5
+  matches and the total count (`COUNT(*) OVER ()`, the same trick as the users list).
+- **Manage Users list:** title "All Employee", Figma's column names and small table text, "BVN + Biometrics ID",
+  "Providus Bank / PaySplit", numbered pages (‹ 1 2 3 … ›), "Showing 10 of N activity entries".
+  - **"Paid"** (green) replaces the Pay salary button when the employee already received a salary this month.
+    "This month" is counted in Lagos time (`date_trunc('month', now() AT TIME ZONE 'Africa/Lagos')`).
+  - ✔ **"Salary Amount" is the expected salary** the employee entered (same as Profile → Other Details), not the
+    last payment. The Pay salary window starts with that amount.
+  - Removed the "Admin" badge and the "sandbox payments are off" note (not in Figma).
+- **Admin top bar:** removed the "Admin" badge, "My account" and "Log out" (not in Figma). Sign Out is on the
+  Settings page, as Figma shows. The Transfers tab stays (S3).
+- **Tick boxes** (✔ "based on Figma"): every table Figma draws with a tick-box column now has one: both Overview
+  boxes, the activity tables (user Transactions, admin Financial Activity and Wallet activity), the admin user's
+  Split and Beneficiary tabs. The header box ticks every row on screen. Figma shows no action for ticked rows, so
+  ticking only marks them (`components/TickBox.tsx`, `lib/ticks.ts`). Manage Users has none, as in Figma.
+- **Dates in tables** now read like Figma: "Nov 21, 2025 | 12:00PM" (`formatDateTime`), "Nov 21, 2025" (`formatDate`).
+- **Admin user page:** removed the "Employer" row (not in Figma); the selfie line says "by: Automated Liveness AI";
+  the wallet progress bar is Figma's dark striped bar with a round knob.
+- ✔ **Phone country code picker** (Figma "+1 ▾") on Personal details (user Profile and admin Settings).
+  Nigeria (+234) is first; the list is in `frontend/src/lib/phone.ts`. The server (`profile.NormalizePhone`) keeps
+  Nigerian numbers exactly as before and accepts other countries as `+<code><number>`, 8 to 15 digits in all (the
+  world standard, E.164). The KYC step's phone question stays Nigeria-only, because KYC is Nigeria-only.
+- ✔ **"Run split now" removed** from the dashboard (not in Figma). Splits still run by themselves when salary
+  arrives. File to delete by hand: `frontend/src/components/RunSplitDialog.tsx` (nothing uses it now).
+- **Not checked against Figma:** the user's own Split Rules and Destination tables. The screenshots I had didn't show
+  whether they have tick boxes, so they were left as they are.
 
 ---
 

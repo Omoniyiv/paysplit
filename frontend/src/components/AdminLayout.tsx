@@ -1,7 +1,6 @@
-import { Link, NavLink, Outlet, useNavigate } from 'react-router'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, NavLink, Outlet } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import { Logo } from './Logo'
-import { Button } from './ui'
 import { Avatar } from './Avatar'
 import { NotificationsButton, SearchButton } from './TopBarTools'
 import type { AdminOverview, AdminTransfer } from '../lib/types'
@@ -15,17 +14,10 @@ const links = [
   { to: '/admin/settings', label: 'Settings', end: false },
 ]
 
+// Figma admin top bar: logo, Overview / Manage Users / Settings (+ Transfers, kept on purpose),
+// then search, bell and the admin's name. Signing out is on the Settings page (Figma "Sign Out").
 export function AdminLayout() {
   const me = useMe()
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const logout = useMutation({
-    mutationFn: () => api.post('/auth/logout'),
-    onSuccess: () => {
-      queryClient.clear()
-      navigate('/admin/login', { replace: true })
-    },
-  })
   const firstName = me.data?.first_name ?? ''
 
   // The admin's bell: people waiting for identity verification, and bank transfers waiting for approval.
@@ -57,7 +49,6 @@ export function AdminLayout() {
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
           <Link to="/admin" aria-label="PaySplit admin overview" className="flex items-center gap-2">
             <Logo />
-            <span className="rounded-md bg-ink-900 px-2 py-0.5 text-xs font-medium text-white">Admin</span>
           </Link>
           <nav aria-label="Admin" className="flex flex-1 justify-center gap-1 overflow-x-auto">
             {links.map((l) => (
@@ -76,9 +67,6 @@ export function AdminLayout() {
             ))}
           </nav>
           <div className="flex items-center gap-2">
-            <Link to="/app" className="hidden text-sm font-medium text-slate-600 hover:text-slate-900 sm:inline">
-              My account
-            </Link>
             <SearchButton to="/admin/users" placeholder="Search users by name or email" />
             <NotificationsButton notes={notes} />
             <Link
@@ -89,9 +77,6 @@ export function AdminLayout() {
               {firstName}
               <span className="sr-only">: settings</span>
             </Link>
-            <Button variant="secondary" className="h-10" loading={logout.isPending} onClick={() => logout.mutate()}>
-              Log out
-            </Button>
           </div>
         </div>
       </header>

@@ -85,3 +85,26 @@ func TestNamesLocked(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizePhone(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"0803 123 4567", "+2348031234567", true},
+		{"+234 803 123 4567", "+2348031234567", true},
+		{"+1 345 567 4567", "+13455674567", true},
+		{"+44 7911 123456", "+447911123456", true},
+		{"+1 23", "", false},           // too short
+		{"+0123456789", "", false},     // a country code never starts with 0
+		{"+1 345 abc 4567", "", false}, // letters
+		{"+234 123", "", false},        // Nigerian rules still apply to +234
+	}
+	for _, c := range cases {
+		got, ok := NormalizePhone(c.in)
+		if got != c.want || ok != c.ok {
+			t.Errorf("NormalizePhone(%q) = %q, %v; want %q, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}

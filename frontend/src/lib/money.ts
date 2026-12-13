@@ -16,10 +16,16 @@ export function formatDay(ymd: string) {
   })
 }
 
+// Figma's table dates: "Nov 21, 2025 | 12:00PM".
 export function formatDateTime(iso: string) {
-  return new Date(iso).toLocaleString('en-NG', {
-    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
-  })
+  const d = new Date(iso)
+  const time = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }).replace(' ', '')
+  return `${formatDate(iso)} | ${time}`
+}
+
+// Figma's short date: "Nov 21, 2025".
+export function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 export function humanize(s: string) {

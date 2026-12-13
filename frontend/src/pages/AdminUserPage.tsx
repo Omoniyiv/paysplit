@@ -8,9 +8,11 @@ import { CopyButton } from '../components/CopyButton'
 import { CategoryIcon } from '../components/CategoryIcon'
 import { KycBadge } from '../components/KycBadge'
 import { ActivityTable, type FilterOption } from '../components/ActivityTable'
+import { TickBox } from '../components/TickBox'
+import { useTicks } from '../lib/ticks'
 import { api, ApiError } from '../lib/api'
 import { categoryStyle, walletStyle } from '../lib/categories'
-import { formatDay, formatNaira, formatBps, humanize, ordinal } from '../lib/money'
+import { formatDateTime, formatDay, formatNaira, formatBps, humanize, ordinal } from '../lib/money'
 import type { AdminUserDetail, Beneficiary, Rule, SalaryAccountInfo, Wallet } from '../lib/types'
 
 // Figma "Manage Users → one user": header, four cards and five read-only tabs.
@@ -209,18 +211,22 @@ function RulesTab({ base }: { base: string }) {
   const rules = useQuery({ queryKey: ['admin-view', base, 'rules'], queryFn: () => api.get<Rule[]>(`${base}/rules`) })
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<'all' | 'active' | 'paused'>('all')
-  if (!rules.data) return <Loading q={rules} />
-
   const q = search.trim().toLowerCase()
-  const shown = rules.data.filter(
+  const shown = (rules.data ?? []).filter(
     (r) => (filter === 'all' || r.status === filter) && (!q || `${r.name} ${r.destination_name}`.toLowerCase().includes(q)),
   )
+  const ticks = useTicks(shown.map((r) => r.id))
+  if (!rules.data) return <Loading q={rules} />
+
   return (
     <TableBox title="All Split Rules" search={search} onSearch={setSearch} filter={filter} onFilter={setFilter}
       footer={`Showing ${shown.length} of ${rules.data.length} rules`}>
       <table className="w-full text-left text-sm">
         <thead className="text-slate-500">
           <tr className="border-b border-slate-100">
+            <th scope="col" className="w-8 py-3 pl-4">
+              <TickBox checked={ticks.all} indeterminate={ticks.some} onChange={ticks.toggleAll} label="Tick every rule" />
+            </th>
             <th scope="col" className="px-4 py-3 font-medium">Rule Name</th>
             <th scope="col" className="px-4 py-3 font-medium">Destination</th>
             <th scope="col" className="px-4 py-3 font-medium">Method</th>
@@ -230,16 +236,19 @@ function RulesTab({ base }: { base: string }) {
         </thead>
         <tbody>
           {shown.length === 0 && (
-            <tr><td colSpan={5} className="px-4 py-6 text-center text-slate-500">No rules match.</td></tr>
+            <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-500">No rules match.</td></tr>
           )}
           {shown.map((r) => (
             <tr key={r.id} className="border-b border-slate-50 last:border-0">
+              <td className="py-3 pl-4">
+                <TickBox checked={ticks.has(r.id)} onChange={() => ticks.toggle(r.id)} label={`Tick ${r.name}`} />
+              </td>
               <td className="px-4 py-3 text-slate-900">{r.name}</td>
               <td className="px-4 py-3 text-slate-700">
                 {r.destination_name} ({r.destination_type === 'wallet' ? 'wallet' : 'bank transfer'})
               </td>
               <td className="px-4 py-3">{r.method === 'fixed' ? formatNaira(r.amount_kobo ?? 0) : formatBps(r.percentage_bps ?? 0)}</td>
-              <td className="whitespace-nowrap px-4 py-3">{new Date(r.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</td>
+              <td className="whitespace-nowrap px-4 py-3">{formatDateTime(r.created_at)}</td>
               <td className="px-4 py-3 text-right font-medium">{formatNaira(r.allocated_this_month_kobo ?? 0)}</td>
             </tr>
           ))}
@@ -280,8 +289,20 @@ function WalletsTab({ base }: { base: string }) {
                       <span>Target: {formatNaira(w.target_kobo!)}</span>
                       <span className="font-medium">{pct}%</span>
                     </div>
-                    <div className="mt-2 h-3 overflow-hidden rounded-full bg-white/70" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${w.name} target progress`}>
-                      <div className="h-full rounded-full bg-ink-900" style={{ width: `${pct}%` }} />
+                    {/* Figma: a dark striped bar with a round knob where the progress ends. */}
+                    <div className="relative mt-2 h-4 rounded-full bg-white/70" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${w.name} target progress`}>
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundImage: 'repeating-linear-gradient(135deg, #1e293b 0 4px, #475569 4px 7px)',
+                        }}
+                      />
+                      <span
+                        className="absolute top-1/2 size-6 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-300 bg-gradient-to-b from-white to-slate-300 shadow"
+                        style={{ left: `${pct}%` }}
+                        aria-hidden="true"
+                      />
                     </div>
                   </div>
                 ) : (
@@ -320,16 +341,17 @@ function BeneficiaryTab({ base }: { base: string }) {
   const salary = useQuery({ queryKey: ['admin-view', base, 'salary'], queryFn: () => api.get<SalaryAccountInfo>(`${base}/salary-account`) })
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<'all' | 'active' | 'paused'>('all')
-  if (!list.data || !rules.data) return <Loading q={!list.data ? list : rules} />
 
   // "Active" = this recipient has an active rule, so money goes to them on the next salary.
-  const ruleFor = new Map(rules.data.filter((r) => r.destination_type === 'beneficiary').map((r) => [r.destination_id, r]))
+  const ruleFor = new Map((rules.data ?? []).filter((r) => r.destination_type === 'beneficiary').map((r) => [r.destination_id, r]))
   const next = salary.data?.next_expected_salary_date
   const q = search.trim().toLowerCase()
-  const shown = list.data.filter((b) => {
+  const shown = (list.data ?? []).filter((b) => {
     const active = ruleFor.get(b.id)?.status === 'active'
     return (filter === 'all' || (filter === 'active') === active) && (!q || `${b.name} ${b.bank_name}`.toLowerCase().includes(q))
   })
+  const ticks = useTicks(shown.map((b) => b.id))
+  if (!list.data || !rules.data) return <Loading q={!list.data ? list : rules} />
 
   return (
     <TableBox title="All Beneficiary" search={search} onSearch={setSearch} filter={filter} onFilter={setFilter}
@@ -337,6 +359,9 @@ function BeneficiaryTab({ base }: { base: string }) {
       <table className="w-full text-left text-sm">
         <thead className="text-slate-500">
           <tr className="border-b border-slate-100">
+            <th scope="col" className="w-8 py-3 pl-4">
+              <TickBox checked={ticks.all} indeterminate={ticks.some} onChange={ticks.toggleAll} label="Tick every beneficiary" />
+            </th>
             <th scope="col" className="px-4 py-3 font-medium">Recipient / Entity</th>
             <th scope="col" className="px-4 py-3 font-medium">Bank Name</th>
             <th scope="col" className="px-4 py-3 font-medium">Account Number</th>
@@ -347,12 +372,15 @@ function BeneficiaryTab({ base }: { base: string }) {
         </thead>
         <tbody>
           {shown.length === 0 && (
-            <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-500">No beneficiaries match.</td></tr>
+            <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-500">No beneficiaries match.</td></tr>
           )}
           {shown.map((b) => {
             const active = ruleFor.get(b.id)?.status === 'active'
             return (
               <tr key={b.id} className="border-b border-slate-50 last:border-0">
+                <td className="py-3 pl-4">
+                  <TickBox checked={ticks.has(b.id)} onChange={() => ticks.toggle(b.id)} label={`Tick ${b.name}`} />
+                </td>
                 <td className="px-4 py-3 text-slate-900">{b.name}</td>
                 <td className="px-4 py-3">{b.bank_name}</td>
                 <td className="px-4 py-3 font-mono">{b.account_number}</td>
@@ -439,7 +467,6 @@ function ProfileTab({ user }: { user: AdminUserDetail }) {
         </div>
         <h2 className="px-3 pb-3 pt-5 text-lg text-slate-900">Other Details</h2>
         <dl className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
-          <Row label="Employer" value={user.employer ?? '—'} />
           <Row label="Salary Amount" value={user.expected_salary_kobo ? formatNaira(user.expected_salary_kobo) : '—'} />
           <Row label="Phone Number" value={user.phone_masked ?? '—'} />
           <Row
@@ -460,7 +487,7 @@ function ProfileTab({ user }: { user: AdminUserDetail }) {
                 title="Biometric Selfie"
                 date={latest.created_at}
                 ok={selfieOK}
-                by={`by: Automated liveness check (${humanize(latest.provider)})`}
+                by="by: Automated Liveness AI"
               />
               <CheckRow
                 title={latest.id_type.toUpperCase()}

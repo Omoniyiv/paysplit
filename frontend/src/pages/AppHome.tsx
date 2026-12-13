@@ -10,7 +10,6 @@ import { useUserNotifications } from '../lib/notifications'
 import { Alert, Button, Spinner } from '../components/ui'
 import { Modal } from '../components/Modal'
 import { OpenSalaryAccount } from '../components/SalaryWidgets'
-import { RunSplitDialog } from '../components/RunSplitDialog'
 import { AccountDetails } from '../components/AccountMenu'
 import { ActivityTable } from '../components/ActivityTable'
 import { CashFlowChart } from '../components/charts/CashFlowChart'
@@ -51,7 +50,6 @@ export default function AppHome() {
   const salary = useQuery({ queryKey: ['salary-account'], queryFn: () => api.get<SalaryAccountInfo>('/salary-account') })
   const wallets = useQuery({ queryKey: ['wallets'], queryFn: () => api.get<Wallet[]>('/wallets') })
   const insights = useQuery({ queryKey: ['insights'], queryFn: () => api.get<Insights>('/insights?months=9') })
-  const [running, setRunning] = useState(false)
   const [showBalance, setShowBalance] = useState(true)
   const [dialog, setDialog] = useState<'details' | 'payday' | null>(null)
   const location = useLocation()
@@ -194,7 +192,6 @@ export default function AppHome() {
             <Link to="/app/wallets?create=1" className="inline-flex h-12 items-center rounded-xl border border-white/20 px-4 font-medium hover:bg-white/10">
               + Create Wallet
             </Link>
-            {account && <Button onClick={() => setRunning(true)}>Run split now</Button>}
           </div>
         </div>
       </section>
@@ -433,7 +430,6 @@ export default function AppHome() {
         </section>
       </div>
 
-      {running && <RunSplitDialog onClose={() => setRunning(false)} />}
       {dialog === 'details' && user && <AccountDetails user={user} onClose={() => setDialog(null)} />}
       {dialog === 'payday' && salary.data && (
         <PaydayDialog day={salary.data.expected_salary_day} onClose={() => setDialog(null)} />

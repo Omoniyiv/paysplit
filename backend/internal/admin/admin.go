@@ -28,6 +28,14 @@ type Handler struct {
 	Salary         *salary.Receiver
 	Splitter       *split.Engine
 	AllowSimulated bool
+	Timezone       string // "this month" for the Paid label is counted in local time
+}
+
+func (h *Handler) tz() string {
+	if h.Timezone == "" {
+		return "Africa/Lagos"
+	}
+	return h.Timezone
 }
 
 // ---------- Overview ----------
@@ -44,80 +52,125 @@ type recentUser struct {
 
 type recentPayment struct {
 	ID         string    `json:"id"`
+	UserID     string    `json:"user_id"`
 	FirstName  string    `json:"first_name"`
 	LastName   string    `json:"last_name"`
 	Email      string    `json:"email"`
 	Reference  string    `json:"reference"`
+	PayID      string    `json:"pay_id"` // short display id like Figma's "pay-sal-8374"
 	AmountKobo int64     `json:"amount_kobo"`
 	Simulated  bool      `json:"simulated"`
 	ReceivedAt time.Time `json:"received_at"`
 }
 
 type overview struct {
-	TotalUsers        int64           `json:"total_users"`
-	VerifiedUsers     int64           `json:"verified_users"`
-	UnverifiedUsers   int64           `json:"unverified_users"`
-	TotalSalaryKobo   int64           `json:"total_salary_kobo"`
-	PaidUsers         int64           `json:"paid_users"`
-	SimulationEnabled bool            `json:"simulation_enabled"`
-	RecentUsers       []recentUser    `json:"recent_users"`
-	RecentPayments    []recentPayment `json:"recent_salary_payments"`
+	TotalUsers        int64 `json:"total_users"`
+	VerifiedUsers     int64 `json:"verified_users"`
+	UnverifiedUsers   int64 `json:"unverified_users"`
+	TotalSalaryKobo   int64 `json:"total_salary_kobo"`
+	PaidUsers         int64 `json:"paid_users"`
+	SimulationEnabled bool  `json:"simulation_enabled"`
 }
 
+// Overview: GET /api/admin/overview. The four numbers on the top cards.
+// Figma counts "employees", so admins are left out of every count.
 func (h *Handler) Overview(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	o := overview{SimulationEnabled: h.AllowSimulated, RecentUsers: []recentUser{}, RecentPayments: []recentPayment{}}
+	o := overview{SimulationEnabled: h.AllowSimulated}
 
-	// One trip to the database for all four numbers.
-	if err := h.Pool.QueryRow(ctx, `
-		SELECT (SELECT COUNT(*) FROM users),
-		       (SELECT COUNT(*) FROM users WHERE kyc_status = 'approved'),
-		       (SELECT COUNT(*) FROM users WHERE kyc_status <> 'approved'),
+	// One trip to the database for all five numbers.
+	if err := h.Pool.QueryRow(r.Context(), `
+		SELECT (SELECT COUNT(*) FROM users WHERE role = 'user'),
+		       (SELECT COUNT(*) FROM users WHERE role = 'user' AND kyc_status = 'approved'),
+		       (SELECT COUNT(*) FROM users WHERE role = 'user' AND kyc_status <> 'approved'),
 		       (SELECT COALESCE(SUM(amount_kobo), 0)::bigint FROM salary_payments),
 		       (SELECT COUNT(DISTINCT user_id) FROM salary_payments)`,
 	).Scan(&o.TotalUsers, &o.VerifiedUsers, &o.UnverifiedUsers, &o.TotalSalaryKobo, &o.PaidUsers); err != nil {
 		internalError(w, "admin overview totals", err)
 		return
 	}
+	httpx.WriteJSON(w, http.StatusOK, o)
+}
 
-	rows, err := h.Pool.Query(ctx,
-		`SELECT id, first_name, last_name, email, kyc_status, role, created_at
-		   FROM users ORDER BY created_at DESC LIMIT 5`)
+// recentLimit: the Overview boxes show five rows ("Showing 5 of 7 activity entries").
+const recentLimit = 5
+
+// cleanSearch trims a search box value and stops "50%" or "a_b" acting as a wildcard.
+func cleanSearch(r *http.Request) string {
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	if len(search) > 100 {
+		search = search[:100]
+	}
+	return likeEscaper.Replace(search)
+}
+
+// RecentUsers: GET /api/admin/recent-users?search= → the newest five employees matching the search,
+// plus how many match in total.
+func (h *Handler) RecentUsers(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.Pool.Query(r.Context(), `
+		SELECT id, first_name, last_name, email, kyc_status, role, created_at, COUNT(*) OVER ()
+		  FROM users
+		 WHERE role = 'user'
+		   AND ($1::text = '' OR email ILIKE '%' || $1::text || '%'
+		                      OR (first_name || ' ' || last_name) ILIKE '%' || $1::text || '%')
+		 ORDER BY created_at DESC
+		 LIMIT $2`, cleanSearch(r), recentLimit)
 	if err != nil {
 		internalError(w, "admin recent users", err)
 		return
 	}
+	defer rows.Close()
+	items := []recentUser{}
+	var total int64
 	for rows.Next() {
 		var u recentUser
-		if err := rows.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.KYCStatus, &u.Role, &u.CreatedAt); err != nil {
-			rows.Close()
+		if err := rows.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.KYCStatus, &u.Role, &u.CreatedAt, &total); err != nil {
 			internalError(w, "scan recent user", err)
 			return
 		}
-		o.RecentUsers = append(o.RecentUsers, u)
+		items = append(items, u)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		internalError(w, "admin recent users", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
+}
 
-	rows, err = h.Pool.Query(ctx,
-		`SELECT p.id, u.first_name, u.last_name, u.email, p.provider_reference, p.amount_kobo, p.simulated, p.received_at
-		   FROM salary_payments p JOIN users u ON u.id = p.user_id
-		  ORDER BY p.received_at DESC LIMIT 5`)
+// RecentPayments: GET /api/admin/recent-payments?search= → the newest five salary payments matching
+// the search (name, email or Pay ID), plus how many match in total.
+// Pay ID: "pay-sal-" + the start of the payment's id, short enough for the table (Figma "pay-sal-8374").
+func (h *Handler) RecentPayments(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.Pool.Query(r.Context(), `
+		SELECT p.id, p.user_id, u.first_name, u.last_name, u.email, p.provider_reference,
+		       'pay-sal-' || left(p.id::text, 4), p.amount_kobo,
+		       p.simulated, p.received_at, COUNT(*) OVER ()
+		  FROM salary_payments p JOIN users u ON u.id = p.user_id
+		 WHERE ($1::text = '' OR u.email ILIKE '%' || $1::text || '%'
+		                      OR (u.first_name || ' ' || u.last_name) ILIKE '%' || $1::text || '%'
+		                      OR ('pay-sal-' || left(p.id::text, 4)) ILIKE '%' || $1::text || '%')
+		 ORDER BY p.received_at DESC
+		 LIMIT $2`, cleanSearch(r), recentLimit)
 	if err != nil {
 		internalError(w, "admin recent payments", err)
 		return
 	}
+	defer rows.Close()
+	items := []recentPayment{}
+	var total int64
 	for rows.Next() {
 		var p recentPayment
-		if err := rows.Scan(&p.ID, &p.FirstName, &p.LastName, &p.Email, &p.Reference, &p.AmountKobo, &p.Simulated, &p.ReceivedAt); err != nil {
-			rows.Close()
+		if err := rows.Scan(&p.ID, &p.UserID, &p.FirstName, &p.LastName, &p.Email, &p.Reference, &p.PayID, &p.AmountKobo,
+			&p.Simulated, &p.ReceivedAt, &total); err != nil {
 			internalError(w, "scan recent payment", err)
 			return
 		}
-		o.RecentPayments = append(o.RecentPayments, p)
+		items = append(items, p)
 	}
-	rows.Close()
-
-	httpx.WriteJSON(w, http.StatusOK, o)
+	if err := rows.Err(); err != nil {
+		internalError(w, "admin recent payments", err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
 
 // ---------- Manage users ----------
@@ -136,8 +189,9 @@ type userRow struct {
 	SalaryBankName      *string   `json:"salary_bank_name"`
 	SalaryAccountMasked *string   `json:"salary_account_masked"`
 	TotalPaidKobo       int64     `json:"total_paid_kobo"`
-	LastSalaryKobo      *int64    `json:"last_salary_kobo"`
+	ExpectedSalaryKobo  *int64    `json:"expected_salary_kobo"`
 	ExpectedSalaryDay   *int16    `json:"expected_salary_day"`
+	PaidThisMonth       bool      `json:"paid_this_month"`
 }
 
 const pageSize = 10
@@ -147,10 +201,7 @@ var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 func (h *Handler) Users(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	search := strings.TrimSpace(q.Get("search"))
-	if len(search) > 100 {
-		search = search[:100]
-	}
+	search := cleanSearch(r)
 	filter := q.Get("filter")
 	if filter != "verified" && filter != "unverified" {
 		filter = "all"
@@ -166,8 +217,11 @@ func (h *Handler) Users(w http.ResponseWriter, r *http.Request) {
 		       sa.id IS NOT NULL,
 		       san.bank_name,
 		       CASE WHEN san.account_number IS NULL THEN NULL ELSE '******' || right(san.account_number, 4) END,
-		       p.total, p.last_amount,
+		       p.total, u.expected_salary_kobo,
 		       u.expected_salary_day,
+		       EXISTS (SELECT 1 FROM salary_payments sp
+		                WHERE sp.user_id = u.id
+		                  AND sp.received_at >= date_trunc('month', now() AT TIME ZONE $5::text) AT TIME ZONE $5::text),
 		       COUNT(*) OVER ()
 		  FROM users u
 		  LEFT JOIN LATERAL (
@@ -179,17 +233,17 @@ func (h *Handler) Users(w http.ResponseWriter, r *http.Request) {
 		       SELECT bank_name, account_number FROM salary_account_numbers
 		        WHERE salary_account_id = sa.id ORDER BY bank_name LIMIT 1) san ON true
 		  LEFT JOIN LATERAL (
-		       SELECT COALESCE(SUM(amount_kobo), 0)::bigint AS total,
-		              (ARRAY_AGG(amount_kobo ORDER BY received_at DESC))[1] AS last_amount
+		       SELECT COALESCE(SUM(amount_kobo), 0)::bigint AS total
 		         FROM salary_payments WHERE user_id = u.id) p ON true
-		 WHERE ($1::text = '' OR u.email ILIKE '%' || $1::text || '%'
+		 WHERE u.role = 'user'
+		   AND ($1::text = '' OR u.email ILIKE '%' || $1::text || '%'
 		                      OR (u.first_name || ' ' || u.last_name) ILIKE '%' || $1::text || '%')
 		   AND ($2::text = 'all'
 		        OR ($2::text = 'verified' AND u.kyc_status = 'approved')
 		        OR ($2::text = 'unverified' AND u.kyc_status <> 'approved'))
 		 ORDER BY u.created_at DESC
 		 LIMIT $3 OFFSET $4`,
-		likeEscaper.Replace(search), filter, pageSize, (page-1)*pageSize)
+		search, filter, pageSize, (page-1)*pageSize, h.tz())
 	if err != nil {
 		internalError(w, "admin list users", err)
 		return
@@ -202,7 +256,7 @@ func (h *Handler) Users(w http.ResponseWriter, r *http.Request) {
 		var u userRow
 		if err := rows.Scan(&u.ID, &u.FirstName, &u.LastName, &u.Email, &u.Role, &u.Country, &u.CreatedAt, &u.KYCStatus,
 			&u.KYCIDType, &u.HasSalaryAccount, &u.SalaryBankName, &u.SalaryAccountMasked,
-			&u.TotalPaidKobo, &u.LastSalaryKobo, &u.ExpectedSalaryDay, &total); err != nil {
+			&u.TotalPaidKobo, &u.ExpectedSalaryKobo, &u.ExpectedSalaryDay, &u.PaidThisMonth, &total); err != nil {
 			internalError(w, "scan admin user", err)
 			return
 		}

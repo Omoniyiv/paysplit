@@ -165,7 +165,11 @@ export type AdminOverview = {
   total_salary_kobo: number
   paid_users: number
   simulation_enabled: boolean
-  recent_users: {
+}
+
+// Overview boxes: the newest five rows matching the search, and how many match in total.
+export type AdminRecentUsers = {
+  items: {
     id: string
     first_name: string
     last_name: string
@@ -174,16 +178,23 @@ export type AdminOverview = {
     role: string
     created_at: string
   }[]
-  recent_salary_payments: {
+  total: number
+}
+
+export type AdminRecentPayments = {
+  items: {
     id: string
+    user_id: string
     first_name: string
     last_name: string
     email: string
     reference: string
+    pay_id: string
     amount_kobo: number
     simulated: boolean
     received_at: string
   }[]
+  total: number
 }
 
 export type AdminUser = {
@@ -200,8 +211,9 @@ export type AdminUser = {
   salary_bank_name: string | null
   salary_account_masked: string | null
   total_paid_kobo: number
-  last_salary_kobo: number | null
+  expected_salary_kobo: number | null
   expected_salary_day: number | null
+  paid_this_month: boolean
 }
 
 export type AdminUserList = { items: AdminUser[]; total: number; page: number; page_size: number }
