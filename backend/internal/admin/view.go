@@ -37,6 +37,22 @@ func (h *Handler) ViewAs(next http.Handler) http.Handler {
 	})
 }
 
+// ActAs is like ViewAs but for ONE change that Figma gives the admin: deleting a user's beneficiary
+// (Manage Users → Beneficiary tab → bin icon). It is mounted only on that DELETE route, and the admin's own
+// id is written to the audit log, so it's always clear that an admin did it.
+func (h *Handler) ActAs(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		actor, _ := auth.UserFrom(r.Context()) // the admin, before the slip is swapped
+		u, err := h.loadUser(r, chi.URLParam(r, "userID"))
+		if err != nil {
+			writeUserLookupError(w, err)
+			return
+		}
+		audit.Record(r.Context(), h.Pool, &actor.ID, "admin."+r.Method+":"+r.URL.Path, r)
+		next.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), u)))
+	})
+}
+
 var errNoSuchUser = errors.New("no such user")
 
 func (h *Handler) loadUser(r *http.Request, id string) (auth.User, error) {

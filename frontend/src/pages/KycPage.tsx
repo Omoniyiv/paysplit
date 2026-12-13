@@ -1,10 +1,12 @@
 
 
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, FullPageSpinner, Spinner, TextField } from '../components/ui'
 import { SelfieCapture } from '../components/SelfieCapture'
+import { Modal } from '../components/Modal'
+import { RAYS } from '../lib/styles'
 import { useMe } from '../lib/auth'
 import { api, ApiError } from '../lib/api'
 import type { KycResult, KycStatus, User } from '../lib/types'
@@ -18,6 +20,23 @@ const STEPS: { key: Step; label: string }[] = [
   { key: 'selfie', label: 'Biometrics Liveness' },
 ]
 
+function StepMark({ state }: { state: 'done' | 'current' | 'todo' }) {
+  if (state === 'todo') {
+    return (
+      <svg viewBox="0 0 24 24" className="size-6 text-slate-400" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" />
+        <path d="m8 12 3 3 5-6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 24 24" className="size-6" aria-hidden="true">
+      <circle cx="12" cy="12" r="11" className={state === 'done' ? 'fill-ink-900' : 'fill-brand-500'} />
+      <path d="m8 12 3 3 5-6" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 const REASONS: Record<string, string> = {
   liveness_failed: "We couldn't confirm a live photo.",
   selfie_mismatch: "Your selfie didn't match the photo on your BVN/NIN record.",
@@ -30,6 +49,8 @@ export default function KycPage() {
   const kyc = useQuery({ queryKey: ['kyc'], queryFn: () => api.get<KycStatus>('/kyc') })
   const [chosenStep, setChosenStep] = useState<Step | null>(null)
   const [identity, setIdentity] = useState<Identity | null>(null)
+  const [approvedWith, setApprovedWith] = useState<'bvn' | 'nin' | null>(null)
+  const navigate = useNavigate()
 
   if (me.isPending || kyc.isPending) return <FullPageSpinner />
   if (kyc.isError || !me.data) {
@@ -63,30 +84,45 @@ export default function KycPage() {
       ) : (
         <div className="mt-6 grid gap-4 rounded-3xl border border-slate-200 bg-white p-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <aside className="rounded-2xl bg-gradient-to-b from-brand-50 to-white p-8">
+            <svg viewBox="0 0 80 96" className="mx-auto mb-10 h-24 w-20" aria-hidden="true">
+              <rect x="14" y="4" width="58" height="76" rx="6" className="fill-slate-100 stroke-slate-200" />
+              <rect x="8" y="10" width="58" height="76" rx="6" className="fill-white stroke-slate-200" />
+              <circle cx="37" cy="36" r="9" className="fill-slate-500" />
+              <path d="M22 58c2-10 28-10 30 0z" className="fill-slate-500" />
+              <rect x="20" y="64" width="34" height="4" rx="2" className="fill-slate-400" />
+              <rect x="20" y="72" width="34" height="4" rx="2" className="fill-slate-400" />
+            </svg>
             <ol className="space-y-6">
               {STEPS.map((s, i) => {
-                const done = i < stepIndex
-                const current = i === stepIndex
+                const state = i < stepIndex ? 'done' : i === stepIndex ? 'current' : 'todo'
                 return (
-                  <li key={s.key} aria-current={current ? 'step' : undefined} className="flex flex-col items-center gap-1 text-center">
-                    <span
-                      className={`grid size-6 place-items-center rounded-full border-2 text-xs ${
-                        done || current ? 'border-brand-500 bg-brand-500 text-white' : 'border-slate-300 text-slate-400'
-                      }`}
-                    >
-                      {done ? '✓' : i + 1}
+                  <li key={s.key} aria-current={state === 'current' ? 'step' : undefined} className="flex flex-col items-center gap-1 text-center">
+                    <StepMark state={state} />
+                    <span className={`text-lg ${state === 'current' ? 'font-medium text-brand-600' : state === 'done' ? 'text-slate-600' : 'text-slate-400'}`}>
+                      {s.label}
                     </span>
-                    <span className={`text-lg ${current ? 'font-medium text-brand-600' : 'text-slate-500'}`}>{s.label}</span>
+                    <span className="sr-only">{state === 'done' ? '(done)' : state === 'current' ? '(current step)' : ''}</span>
                   </li>
                 )
               })}
             </ol>
-            <p className="mt-10 text-center text-sm text-slate-600">
-              We verify your identity before any money moves, as required for Nigerian financial services.
+            <p className="mt-10 text-center text-sm text-slate-800">
+              We'll use this number for verification and messages about your account.
             </p>
           </aside>
 
-          <section className="rounded-2xl border border-slate-200 p-6 sm:p-10">
+          <section className="rounded-2xl border border-slate-200 bg-slate-50 p-2">
+            <div className="flex items-center justify-between px-3 py-2">
+              <button
+                type="button"
+                disabled={step === 'profile'}
+                onClick={() => setChosenStep(step === 'selfie' ? 'identity' : 'profile')}
+                className="flex items-center gap-1 text-sm text-slate-700 hover:text-slate-900 disabled:text-slate-400"
+              >
+                <span aria-hidden="true">‹</span> Previous
+              </button>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-12">
             {kyc.data.status === 'rejected' && kyc.data.last_attempt && step !== 'profile' && (
               <div className="mb-6">
                 <Alert tone="info">
@@ -100,16 +136,43 @@ export default function KycPage() {
             {step === 'identity' && (
               <IdentityStep
                 initial={identity}
-                onBack={() => setChosenStep('profile')}
                 onNext={(id) => {
                   setIdentity(id)
                   setChosenStep('selfie')
                 }}
               />
             )}
-            {step === 'selfie' && identity && <SelfieStep identity={identity} onBack={() => setChosenStep('identity')} />}
+            {step === 'selfie' && identity && (
+              <SelfieStep
+                identity={identity}
+                onApproved={() => setApprovedWith(identity.id_type)}
+              />
+            )}
+            </div>
           </section>
         </div>
+      )}
+
+      {approvedWith && (
+        <Modal title="Identity Approved" onClose={() => setApprovedWith(null)} hideHeader>
+          <div className="relative -mx-6 -mt-6 px-6 pt-10 text-center sm:-mx-8 sm:-mt-8">
+            <div aria-hidden="true" className={`absolute inset-0 ${RAYS}`} />
+            <span className="relative mx-auto grid size-36 place-items-center rounded-full bg-gradient-to-b from-ink-900 to-brand-500 text-white" aria-hidden="true">
+              <svg viewBox="0 0 24 24" className="size-16" fill="none" stroke="currentColor" strokeWidth="3">
+                <path d="m6 12 4 4 8-8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+            <p className="relative mt-12 text-2xl text-slate-900" aria-hidden="true">Identity Approved</p>
+            <p className="relative mx-auto mt-2 max-w-sm text-slate-600">
+              Your {approvedWith.toUpperCase()} and liveness check have been authenticated by the provider.
+            </p>
+          </div>
+          <div className="mt-6 border-t border-slate-100 pt-6">
+            <Button className="w-full" onClick={() => navigate('/app', { state: { setup: true } })}>
+              Continue to Setup Checklist
+            </Button>
+          </div>
+        </Modal>
       )}
     </div>
   )
@@ -141,7 +204,7 @@ function ProfileStep({ user, onDone }: { user: User; onDone: () => void }) {
     >
       <div>
         <h2 className="text-2xl font-medium text-slate-900">Profile Basics</h2>
-        <p className="mt-1 text-slate-600">Select your country and add your mobile number.</p>
+        <p className="mt-1 text-slate-600">Select your operating region and default currency for salary processing.</p>
       </div>
       {error && Object.keys(error.fields).length === 0 && <Alert>{error.message}</Alert>}
 
@@ -154,7 +217,6 @@ function ProfileStep({ user, onDone }: { user: User; onDone: () => void }) {
         >
           <option value="NG">Nigeria</option>
         </select>
-        <p className="mt-1.5 text-sm text-slate-500">PaySplit currently supports Nigeria.</p>
       </div>
 
       <TextField
@@ -178,18 +240,11 @@ function ProfileStep({ user, onDone }: { user: User; onDone: () => void }) {
 
 // ---------- Step 2: identity number ----------
 
-function IdentityStep({
-  initial,
-  onBack,
-  onNext,
-}: {
-  initial: Identity | null
-  onBack: () => void
-  onNext: (id: Identity) => void
-}) {
+function IdentityStep({ initial, onNext }: { initial: Identity | null; onNext: (id: Identity) => void }) {
   const [idType, setIdType] = useState<'bvn' | 'nin'>(initial?.id_type ?? 'bvn')
   const [idNumber, setIdNumber] = useState(initial?.id_number ?? '')
   const [error, setError] = useState('')
+  const label = idType === 'bvn' ? 'BVN' : 'NIN'
 
   return (
     <form
@@ -197,55 +252,84 @@ function IdentityStep({
       onSubmit={(e: FormEvent) => {
         e.preventDefault()
         if (!/^[0-9]{11}$/.test(idNumber)) {
-          setError(`Your ${idType.toUpperCase()} is exactly 11 digits.`)
+          setError(`Your ${label} is exactly 11 digits.`)
           return
         }
         onNext({ id_type: idType, id_number: idNumber })
       }}
       className="space-y-6"
     >
-      <button type="button" onClick={onBack} className="text-sm text-slate-500 hover:text-slate-800">
-        ← Previous
-      </button>
       <div>
-        <h2 className="text-2xl font-medium text-slate-900">Identity Verification</h2>
-        <p className="mt-1 text-slate-600">Choose one. We only keep a masked copy (like 222*****222).</p>
+        <h2 className="text-2xl font-medium text-slate-900">Select Verification Region</h2>
+        <p className="mt-1 text-slate-600">Provide government identification credentials corresponding to your country.</p>
       </div>
 
       <fieldset>
-        <legend className="mb-2 text-sm font-medium text-slate-700">Verify with</legend>
-        <div className="grid grid-cols-2 gap-3">
-          {(['bvn', 'nin'] as const).map((t) => (
-            <label
-              key={t}
-              className={`flex cursor-pointer items-center gap-3 rounded-xl border p-4 ${
-                idType === t ? 'border-brand-500 bg-brand-50' : 'border-slate-300'
-              }`}
-            >
-              <input type="radio" name="id_type" value={t} checked={idType === t} onChange={() => setIdType(t)} className="accent-brand-500" />
-              <span className="font-medium">{t === 'bvn' ? 'BVN' : 'NIN'}</span>
-            </label>
-          ))}
+        <legend className="sr-only">Verification region</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-900 p-3">
+            <span>
+              <span className="block text-sm text-slate-900">Nigeria Identity</span>
+              <span className="block text-xs text-slate-500">BVN + NIN</span>
+            </span>
+            <input type="radio" name="region" defaultChecked className="size-5 accent-slate-900" />
+          </label>
+          {/* In Figma; our verification provider only checks Nigerian IDs, so it can't be chosen yet. */}
+          <label className="flex cursor-not-allowed items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 opacity-60">
+            <span>
+              <span className="block text-sm text-slate-900">International ID</span>
+              <span className="block text-xs text-slate-500">Passport / Driver's License · not available yet</span>
+            </span>
+            <input type="radio" name="region" disabled className="size-5" />
+          </label>
         </div>
       </fieldset>
 
-      <TextField
-        label={idType === 'bvn' ? 'Bank Verification Number (BVN)' : 'National Identification Number (NIN)'}
-        inputMode="numeric"
-        autoComplete="off"
-        maxLength={11}
-        placeholder="11 digits"
-        value={idNumber}
-        onChange={(e) => {
-          setIdNumber(e.target.value.replace(/\D/g, ''))
-          setError('')
-        }}
-        error={error}
-        hint={idType === 'bvn' ? 'Dial *565*0# from your registered line to see your BVN.' : undefined}
-      />
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium text-slate-700">Select Identity Verification Method *</legend>
+        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          {(['bvn', 'nin'] as const).map((t) => (
+            <label
+              key={t}
+              className={`cursor-pointer rounded-lg px-3 py-1.5 text-sm ${idType === t ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}
+            >
+              <input
+                type="radio"
+                name="id_type"
+                value={t}
+                checked={idType === t}
+                onChange={() => {
+                  setIdType(t)
+                  setError('')
+                }}
+                className="sr-only"
+              />
+              {t === 'bvn' ? 'Bank Verification Number (BVN)' : 'National ID (NIN)'}
+            </label>
+          ))}
+        </div>
+        <TextField
+          className="mt-3"
+          label={idType === 'bvn' ? 'Bank Verification Number (BVN)' : 'National Identification Number (NIN)'}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={11}
+          placeholder="e.g,. 22234918239"
+          value={idNumber}
+          onChange={(e) => {
+            setIdNumber(e.target.value.replace(/\D/g, ''))
+            setError('')
+          }}
+          error={error}
+          hint={
+            (idType === 'bvn' ? 'Dial *565*0# on your registered mobile number to check BVN. ' : '') +
+            'Your identifier is strictly encrypted and transmitted via secure TLS to the approved verification provider. It is never logged in plaintext.'
+          }
+        />
+      </fieldset>
 
       <Button type="submit" className="w-full">
-        Continue
+        Verify {label}
       </Button>
     </form>
   )
@@ -253,12 +337,13 @@ function IdentityStep({
 
 // ---------- Step 3: selfie and submit ----------
 
-function SelfieStep({ identity, onBack }: { identity: Identity; onBack: () => void }) {
+function SelfieStep({ identity, onApproved }: { identity: Identity; onApproved: () => void }) {
   const queryClient = useQueryClient()
   const [photo, setPhoto] = useState<string | null>(null)
   const submit = useMutation({
     mutationFn: () => api.post<KycResult>('/kyc', { ...identity, selfie_image: photo }),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
+      if (result.status === 'approved') onApproved()
       await queryClient.invalidateQueries({ queryKey: ['me'] })
       await queryClient.invalidateQueries({ queryKey: ['kyc'] })
     },
@@ -271,21 +356,13 @@ function SelfieStep({ identity, onBack }: { identity: Identity; onBack: () => vo
 
   return (
     <div className="space-y-6">
-      <button type="button" onClick={onBack} disabled={submit.isPending} className="text-sm text-slate-500 hover:text-slate-800">
-        ← Previous
-      </button>
       <div>
-        <h2 className="text-2xl font-medium text-slate-900">Biometrics Liveness</h2>
-        <p className="mt-1 text-slate-600">Take a clear photo of your face to confirm it's really you.</p>
+        <h2 className="text-2xl font-medium text-slate-900">Biometric Liveness Verification</h2>
+        <p className="mt-1 text-slate-600">Ensure you are in good lighting. Look directly into the camera frame.</p>
       </div>
 
       {!photo && (
         <>
-          <ul className="list-disc space-y-1 pl-5 text-sm text-slate-600">
-            <li>Face the camera directly, in good light.</li>
-            <li>Remove glasses, hats or anything covering your face.</li>
-            <li>Keep a neutral expression, with only your face in the frame.</li>
-          </ul>
           <SelfieCapture onCapture={setPhoto} />
         </>
       )}

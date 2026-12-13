@@ -4,16 +4,19 @@ import { Link, NavLink, Outlet } from 'react-router'
 import { Logo } from './Logo'
 import { AccountMenu } from './AccountMenu'
 import { useMe } from '../lib/auth'
+import { useUserNotifications } from '../lib/notifications'
+import { NotificationsButton, SearchButton } from './TopBarTools'
 
 const links = [
   { to: '/app', label: 'Dashboard', end: true },
   { to: '/app/transactions', label: 'Transactions' },
-  { to: '/app/wallets', label: 'My Wallet' },
+  { to: '/app/wallets', label: 'Destination' },
   { to: '/app/rules', label: 'Split Rules' },
 ]
 
 export function AppLayout() {
   const me = useMe()
+  const notes = useUserNotifications()
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -29,7 +32,7 @@ export function AppLayout() {
             <Logo />
           </Link>
           <nav aria-label="Main" className="flex flex-1 justify-center gap-1 overflow-x-auto">
-            {(me.data?.role === 'admin' ? [...links, { to: '/admin', label: 'Admin', end: false }] : links).map((l) => (
+            {links.map((l) => (
               <NavLink
                 key={l.to}
                 to={l.to}
@@ -44,7 +47,11 @@ export function AppLayout() {
               </NavLink>
             ))}
           </nav>
-          <div className="flex items-center gap-2">{me.data && <AccountMenu user={me.data} />}</div>
+          <div className="flex items-center gap-2">
+            <SearchButton to="/app/transactions" placeholder="Search transactions" />
+            <NotificationsButton notes={notes} />
+            {me.data && <AccountMenu user={me.data} />}
+          </div>
         </div>
       </header>
       <main id="main" className="mx-auto max-w-7xl px-4 py-8 sm:px-6">

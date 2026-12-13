@@ -219,7 +219,9 @@ docs/BUILD_NOTES.md   (this file)
 | PUT | `/api/me/notifications` | user | the four email switches |
 | POST | `/api/me/password` | user, 5 per 15 min | change password, signs out other devices |
 | GET / PUT / DELETE | `/api/me/photo` | user | profile photo (PUT body is the picture itself) |
-| GET | `/api/analytics?period=` | user | the four Analytics cards (this_month, last_month, last_3_months, this_year) |
+| POST | `/api/auth/verify-email` | public | `{token}` (link) **or** `{email, code}` (6 digits; also signs you in) |
+| POST | `/api/auth/forgot-password` | public, rate-limited | emails a 6-digit reset code (same answer whether or not the email exists) |
+| POST | `/api/auth/reset-password` | public, rate-limited | `{email, code, new_password, confirm_password}`; signs out every device |
 | GET | `/api/admin/users/{userID}` | admin | one user's header, cards, account and KYC checklist (phone masked) |
 | GET | `/api/admin/users/{userID}/view/...` | admin, **GET only** | read-only window: `activity`, `activity/{kind}/{id}`, `insights`, `rules`, `wallets`, `beneficiaries`, `salary-account`, `photo` |
 | GET/POST | `/api/kyc` | user (POST 5 per 10 min) | status / verify identity |
@@ -612,7 +614,7 @@ dashboard. In a private window it opens by itself; otherwise click **Start setup
 **Research:** "React component composition", "render props vs config props", "wizard stepper accessibility
 aria-current step", "PCI DSS scope card data".
 
-### AN1 Analytics (Figma 6211:49392)
+### AN1 Analytics (Figma 6211:49392). **Removed in S3**: the frame is greyed out in Figma
 
 **Four cards** for a chosen period (this month, last month, last 3 months, this year). The numbers come from
 `GET /api/analytics` (`activity/analytics.go`):
@@ -679,6 +681,129 @@ The admin's name pill in the top bar now shows their photo and opens Settings.
 **Research:** "middleware pattern Go", "principle of least privilege", "read-only admin impersonation audit",
 "KPI definitions success rate denominator".
 
+### S1 Sign-in windows, landing page and onboarding (Figma: Authentication section, Landing Page, "Financial", KYC modal)
+
+**Landing page** (`components/LandingContent.tsx`, Figma 6418:11594 on the "Landing Page" tab): dark page,
+logo, About PaySplit / Blog / Contact, Login → and Get Started →, the headline "We automate salary partitions that
+ignite financial clarity.", App Store / Google Play badges, and a laptop showing the dashboard (drawn in code).
+**Agreed with the project owner:** the three menu items and the store badges are shown exactly as in Figma but
+are not links, because those pages and a mobile app don't exist.
+
+**The sign-in windows float over the landing page** (`components/AuthShell.tsx`), as in Figma. The page behind
+is dimmed and `inert` (can't be clicked or tabbed into; screen readers skip it).
+
+| Figma window | What it does now |
+|---|---|
+| Welcome back! | email, password, **Remember for 30 days**, **Forgot password** (all real) |
+| Create an account | names, email, password; then the **Terms** window (tick box required) |
+| Please check your email | six boxes for the **6-digit code**; paste works; resend with a 60-second wait |
+| Welcome to PaySplit, Paul | shown once after the code is accepted (and to any unverified user the first time) |
+
+**"Remember for 30 days", for real** (`auth/session.go`): ticked → a 30-day cookie that survives closing the
+browser. Not ticked → a browser-session cookie, and the server refuses it after 12 hours anyway.
+
+**6-digit codes, safely** (`auth/codes.go`, new table `email_codes`):
+- random from `crypto/rand`, kept as a hash mixed with the user id (a leaked database shows no usable codes);
+- 15 minutes to live; **5 wrong guesses and the code is dead**; a new code cancels the old one;
+- compared in constant time; the wrong-guess counter is saved outside the main transaction, so it can't be
+  rolled back;
+- the same "wrong or expired" answer whether or not the email exists (no account fishing).
+The email still contains a link too, so `/verify-email?token=` keeps working.
+
+Village picture: the code is a message carried by a runner. It's good for one use, it expires before the
+next market day, and a stranger gets five guesses before the message is burned.
+
+**Forgot password** (`auth/reset.go`): email → code → new password. On success every session is deleted (whoever
+had the old password is out everywhere), and a confirmation email is sent.
+
+**Terms**: sign-up is refused without `accept_terms`, and the time is stored in `users.terms_accepted_at`
+(proof of consent). Short, honest `/terms` and `/privacy` pages describe what PaySplit really does.
+
+**Why sign-up keeps a password box (Figma has none):** Figma's Login window asks for a password, so the user needs
+one from somewhere. Asking at sign-up is the simplest honest way.
+
+**Dashboard:**
+- **Complete Onboarding** card (Figma "Financial"): progress ring + Signup ✓ / Complete KYC / Setup Checklist,
+  each with a real Start button. It replaces the two blue banners and disappears when all three are done.
+- **Identity Approved** window appears on the KYC page the moment verification passes.
+- **Account window** (name pill): photo, tier, **Switch Account** (when the salary account has more than one bank
+  number), number with copy, account name, bank, currency; Log out and Profile & Settings.
+
+**Admin login** gained the same Remember / Forgot password (the gap noted in §7 is closed).
+
+**Files:** backend `auth/codes.go` (+test), `auth/reset.go`, `auth/register_test.go`, `auth/handler.go`,
+`auth/session.go`, `main.go`, migration `00016_auth_codes.sql`. Frontend `LandingContent.tsx`, `AuthShell.tsx`,
+`CodeInput.tsx`, `OnboardingCard.tsx`, `WelcomeDialog.tsx`, `AccountMenu.tsx`, `lib/setup.ts`, pages `Landing`,
+`Login`, `Signup`, `CheckEmail`, `ForgotPassword`, `ResetPassword`, `LegalPage`, `KycPage`, `AppHome`,
+`AdminLoginPage`, `App.tsx`.
+
+**Research:** "OTP brute force protection attempts", "crypto/rand vs math/rand", "constant time compare",
+"HTML inert attribute", "session cookie vs persistent cookie".
+
+### S2 Figma fidelity pass (every remaining frame checked against Figma)
+
+The project owner asked that nothing be added or changed outside the Figma design. After viewing every frame
+that had been missed, the following were put back to the design:
+
+| Where | Now matches Figma |
+|---|---|
+| Landing page | rebuilt to frame 6418:11594 (see S1); extra sections and footer removed |
+| Dashboard | **Complete Onboarding banner** restored (frame 6510:11399); its button opens the **Complete Onboarding** card (6510:10395) |
+| Dashboard hero | notification is a **stack of cards with dots** and a **View ›** link (6229:51884): the next step, then the latest splits |
+| Dashboard | the extra "Analytics" button removed; Analytics opens from the **Split Allocation** card's › |
+| Account window (6170:43191) | photo, name, "Tier 1/2"; Account Number + copy; Account Name; Bank Name; **Log Out / View Profile** |
+| Sign out window | "Sign out of Paysplit?" text exactly as Figma |
+| Identity Approved (6101:33210) | rays, tick, one button **Continue to Setup Checklist** (opens the setup wizard) |
+| Welcome window | same rays layout, title under the tick, no title bar |
+| Transaction Details (6517:13016) | only the four Figma rows + **Export** (a failed transfer also shows its reason) |
+| KYC (6096:31261, 6101:32131, 6101:32605) | Previous bar, ID illustration and tick marks, Figma titles and texts, "Select Verification Region", BVN / NIN tabs, **Verify BVN**, round camera frame, **Take shot** |
+| Setup wizard | **5 steps** with **Link Account** (see below); the extra "Skip this step" links removed |
+| Admin user → Split tab | the extra Status column removed |
+| Admin Settings | "Super Admin" under the name |
+
+**Agreed exceptions** (Figma would not work as drawn; the owner chose these):
+- **International ID** (passport / driver's licence) is shown but disabled, "not available yet": the provider only
+  verifies Nigerian BVN/NIN.
+- **Skip step** on KYC is left out: skipping identity checks would let unverified people move money.
+- **Link Account** (step 2 of the wizard) is shown with both options disabled and a note; **Skip** moves on.
+- Sign-up keeps a password; the landing page links are not clickable; the forgot-password windows were added (S1).
+- The camera's "Upload a photo instead" appears only when the camera is blocked or missing, so nobody gets stuck.
+- The KYC frame "Verify BVN" with a phone code (6101:32361) is greyed out in Figma and isn't built.
+
+**Lesson:** read the design, not the file's structure. Two frames were misread from metadata (6170:44337 is the
+**Sign out** window, not a Terms window). When a frame can't be opened, say so and ask, instead of guessing.
+
+### S3 Top-bar search and bell, admin icons, "Destination", Analytics removed
+
+- **🔍 and 🔔 in the top bar** (Figma "Navigation → Utilities → Search / Notifications", 40×40), for users and admins
+  (`components/TopBarTools.tsx`). Figma has no separate design for what they open, so they use what already exists:
+  - **Search** opens a small box; Enter jumps to the page's own search (users: Transactions; admins: Manage Users)
+    with the words filled in.
+  - **Bell** lists the same notifications as the dashboard card (`lib/notifications.ts` is shared by both): the
+    next step, then the latest splits. For admins: users not yet verified, and transfers waiting for approval.
+    A blue dot means there's something to see. Escape or a click outside closes it.
+- **"Destination"** is the top-menu name for the wallets & beneficiaries page, as in most Figma frames.
+- **Admin login footer**: "PaySplit 2026 · Terms of use · Privacy Policy" (Figma).
+- **Admin → user → Beneficiary tab**: the 👁 (details) and 🗑 (delete) icons from Figma. Deleting reuses the
+  user's own delete route through `admin.ActAs`, a sibling of `ViewAs` that is mounted on **that one DELETE route
+  only** and writes the admin's id to the audit log. A recipient with a split rule can't be deleted (same rule as
+  for the user).
+- **Analytics removed:** the Analytics frame is greyed out in Figma (like the Link Account step), so it isn't part
+  of the final design. Page, route, API and types were deleted; Split Allocation's › goes to Split Rules again.
+- **Removed to match Figma (owner's decision):**
+  - Split rule **condition and execution mode** are no longer on screen (Create Split Rule window and rules table,
+    plus the "#" column). The engine still supports them; every rule uses the defaults "every inflow" and
+    "as money comes in" (see R2 for how they work).
+  - the **Admin** link in the user's top menu (admins use /admin);
+  - the **Split runs** tab on Transactions, and with it the split-run detail page;
+  - the **Terms tick box** at sign-up (the server no longer asks for `accept_terms`; `terms_accepted_at` stays empty).
+    The Terms / Privacy pages remain for the admin login footer links.
+- **Files to delete by hand** (the tools here can write files but not delete them):
+  `frontend/src/pages/AnalyticsPage.tsx`, `frontend/src/pages/SplitDetailPage.tsx`,
+  `backend/internal/activity/analytics.go`, `backend/internal/activity/analytics_test.go`.
+- **Kept on purpose:** the admin **Transfers** tab (not in Figma). Without it, sandbox bank transfers waiting for
+  Monnify's one-time code could never be approved.
+
 ---
 
 ## 7. Decisions, trade-offs and known gaps
@@ -701,7 +826,7 @@ The admin's name pill in the top bar now shows their photo and opens Settings.
 - **Changing your email** isn't built: it needs a confirmation link sent to the new address first.
 - **No card linking** in the setup wizard: salary comes by bank transfer, and card data would bring PCI-DSS duties (see C1).
 - **Push and SMS notifications** aren't built: email only (free, already set up).
-- **Admin login:** "Remember for 30 days" and "Forgot password" from Figma are not built (no fake controls).
+- **Admin login:** "Remember for 30 days" and "Forgot password" are built (S1).
 - **Not built yet (planned):** see the gap table in the conversation and the next steps below.
 
 ---
@@ -715,6 +840,7 @@ The admin's name pill in the top bar now shows their photo and opens Settings.
 | Brevo rejected the sender | The sender must match the verified address exactly (a dot mattered) |
 | 404s from an old server still running | One named terminal per process; `Get-NetTCPConnection` to find who holds a port |
 | `go build`: "no new variables on left side of :=" in `main.go` (P1) | A rename gave a helper the same name as another helper further down. Search the file for a name before using it; reuse the existing helper (`perUserKey("password:")`) |
+| Built screens from guesses when Figma couldn't be opened (S1) | Say which frames couldn't be seen and ask for them; never fill gaps with your own design |
 | Deprecated `RealIP` / `LimitByIP` | Read deprecation notices; use the recommended replacement |
 | A beneficiary edit redirected pending money | Snapshot payment details at the moment of commitment |
 | Splits missing from history | **Two clocks**: never compare the app's clock with the database's; let one decide |

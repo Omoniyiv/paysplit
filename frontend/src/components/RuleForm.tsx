@@ -59,6 +59,7 @@ export function RuleForm({ onClose, ...props }: Props) {
       <p className="-mt-4 mb-5 text-sm text-slate-600">Configure automatic distribution of incoming funds.</p>
       <RuleFields
         {...props}
+        simple
         actions={
           props.rule
             ? [

@@ -1,5 +1,3 @@
-
-
 package auth
 
 import (
@@ -17,9 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
+	"paysplit/internal/audit"
 	"paysplit/internal/email"
 	"paysplit/internal/httpx"
-	"paysplit/internal/audit"
 )
 
 type Handler struct {
@@ -136,11 +134,17 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 
 func writeRegisterAccepted(w http.ResponseWriter) {
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{
-		"message": "Check your email for a verification link.",
+		"message": "Check your email for a 6-digit code.",
 	})
 }
 
+// sendVerification emails a 6-digit code (typed into the "Please check your email" window)
+// and, for convenience, a link that does the same thing.
 func (h *Handler) sendVerification(ctx context.Context, userID, toEmail, firstName string) error {
+	code, err := h.issueCode(ctx, userID, "verify_email")
+	if err != nil {
+		return fmt.Errorf("issue code: %w", err)
+	}
 	plain, hash, err := newToken()
 	if err != nil {
 		return err
@@ -157,10 +161,11 @@ func (h *Handler) sendVerification(ctx context.Context, userID, toEmail, firstNa
 	link := h.AppURL + "/verify-email?token=" + plain
 	body := fmt.Sprintf(
 		`<p>Hi %s,</p>
-		 <p>Welcome to PaySplit. Please confirm your email address:</p>
-		 <p><a href="%s">Verify my email</a></p>
-		 <p>This link expires in 30 minutes. If you did not create a PaySplit account, you can ignore this email.</p>`,
-		html.EscapeString(firstName), link,
+		 <p>Welcome to PaySplit. Your verification code is:</p>
+		 <p style="font-size:28px;font-weight:bold;letter-spacing:6px">%s</p>
+		 <p>Type it into the PaySplit window. It expires in 15 minutes. Or <a href="%s">verify with this link</a> (valid for 30 minutes).</p>
+		 <p>If you did not create a PaySplit account, you can ignore this email.</p>`,
+		html.EscapeString(firstName), code, link,
 	)
 	return h.Mailer.Send(ctx, email.Message{
 		ToEmail: toEmail,
@@ -172,14 +177,23 @@ func (h *Handler) sendVerification(ctx context.Context, userID, toEmail, firstNa
 
 // ---------- Verify email ----------
 
+// Two ways to verify: the link ({token}), or the 6-digit code ({email, code}).
+// The code is typed in the same browser that signed up, so a correct code also signs the user in
+// (Figma goes straight to "Welcome to PaySplit").
 type verifyRequest struct {
 	Token string `json:"token"`
+	Email string `json:"email"`
+	Code  string `json:"code"`
 }
 
 func (h *Handler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 	var req verifyRequest
-	if err := httpx.DecodeJSON(w, r, &req); err != nil || req.Token == "" {
-		httpx.WriteError(w, http.StatusBadRequest, "bad_request", "A verification token is required.")
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Request body is not valid JSON.")
+		return
+	}
+	if req.Token == "" {
+		h.verifyWithCode(w, r, req)
 		return
 	}
 
@@ -240,7 +254,6 @@ func (h *Handler) internalError(w http.ResponseWriter, what string, err error) {
 		"Something went wrong on our side. Please try again.")
 }
 
-
 // ---------- Resend verification ----------
 
 type resendRequest struct {
@@ -272,6 +285,59 @@ func (h *Handler) ResendVerification(w http.ResponseWriter, r *http.Request) {
 	}
 	// Same answer whether or not the account exists or is already verified.
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{
-		"message": "If that account needs verification, we've sent a new link.",
+		"message": "If that account needs verification, we've sent a new code.",
 	})
+}
+
+func (h *Handler) verifyWithCode(w http.ResponseWriter, r *http.Request, req verifyRequest) {
+	ctx := r.Context()
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	code := strings.TrimSpace(req.Code)
+	if email == "" || !validCodeFormat(code) {
+		httpx.WriteValidation(w, map[string]string{"code": "Enter the 6-digit code from the email."})
+		return
+	}
+
+	tx, err := h.Pool.Begin(ctx)
+	if err != nil {
+		h.internalError(w, "begin tx", err)
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	userID, err := h.useCode(ctx, tx, email, "verify_email", code)
+	if !h.writeCodeError(w, err) {
+		return
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = $1`,
+		userID); err != nil {
+		h.internalError(w, "mark verified", err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		h.internalError(w, "commit", err)
+		return
+	}
+	h.audit(ctx, &userID, "user.email_verified", r)
+	if !h.startSession(w, r, userID, false) {
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"message": "Email verified."})
+}
+
+// writeCodeError answers for a failed code check. It returns true when there was no error.
+func (h *Handler) writeCodeError(w http.ResponseWriter, err error) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, errCodeTooMany):
+		httpx.WriteValidation(w, map[string]string{"code": "Too many wrong codes. Request a new code."})
+	case errors.Is(err, errCodeInvalid), errors.Is(err, errCodeNotFound):
+		// The same message whether or not the email exists, so this can't be used to find accounts.
+		httpx.WriteValidation(w, map[string]string{"code": "That code is wrong or has expired."})
+	default:
+		h.internalError(w, "check code", err)
+	}
+	return false
 }

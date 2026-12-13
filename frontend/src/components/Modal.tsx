@@ -10,11 +10,17 @@ export function Modal({
   onClose,
   busy = false,
   children,
+  leading,
+  subtitle,
+  hideHeader = false,
 }: {
   title: string
   onClose: () => void
   busy?: boolean
   children: ReactNode
+  leading?: ReactNode // e.g. a photo before the title (Figma account window)
+  subtitle?: string // a small line under the title
+  hideHeader?: boolean // Figma "success" windows: no title bar; the title is still read by screen readers
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -35,8 +41,17 @@ export function Modal({
       className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-3xl p-0 backdrop:bg-slate-900/60"
     >
       <div className="p-6 sm:p-8">
+        {hideHeader ? (
+          <h2 id={titleId} className="sr-only">{title}</h2>
+        ) : (
         <div className="mb-6 flex items-start justify-between gap-4">
-          <h2 id={titleId} className="text-xl font-semibold text-slate-900">{title}</h2>
+          <div className="flex min-w-0 items-center gap-3">
+            {leading}
+            <div className="min-w-0">
+              <h2 id={titleId} className="text-xl font-semibold text-slate-900">{title}</h2>
+              {subtitle && <p className="text-sm text-slate-500">{subtitle}</p>}
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => ref.current?.close()}
@@ -49,6 +64,7 @@ export function Modal({
             </svg>
           </button>
         </div>
+        )}
         {children}
       </div>
     </dialog>

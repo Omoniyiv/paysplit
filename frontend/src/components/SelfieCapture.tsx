@@ -94,7 +94,7 @@ export function SelfieCapture({ onCapture }: { onCapture: (dataUrl: string) => v
         />
         {state === 'live' && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center">
-            <div className="h-3/4 w-1/2 rounded-[50%] border-4 border-white/70" />
+            <div className="aspect-square h-3/4 rounded-full border-4 border-green-600 shadow-[0_0_0_9999px_rgba(255,255,255,0.55)]" />
           </div>
         )}
         {state !== 'live' && (
@@ -106,16 +106,20 @@ export function SelfieCapture({ onCapture }: { onCapture: (dataUrl: string) => v
         )}
       </div>
 
+      <p className="text-center text-sm font-medium text-slate-900">Position your face inside the oval</p>
       {state === 'live' && (
         <Button type="button" className="w-full" onClick={capture}>
-          Capture photo
+          Take shot
         </Button>
       )}
 
-      <label className="block cursor-pointer text-center text-sm font-medium text-brand-600 underline">
-        Upload a photo instead
-        <input type="file" accept="image/*" capture="user" className="sr-only" onChange={onFile} />
-      </label>
+      {/* Not in Figma: only offered when the camera can't be used, so nobody gets stuck. */}
+      {(state === 'denied' || state === 'unavailable') && (
+        <label className="block cursor-pointer text-center text-sm font-medium text-brand-600 underline">
+          Upload a photo instead
+          <input type="file" accept="image/*" capture="user" className="sr-only" onChange={onFile} />
+        </label>
+      )}
       {fileError && <p className="text-center text-sm text-red-600">{fileError}</p>}
     </div>
   )

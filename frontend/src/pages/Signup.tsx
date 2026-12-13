@@ -1,4 +1,3 @@
-
 import { useState, type ChangeEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
@@ -22,6 +21,8 @@ function validate(f: Form): Record<string, string> {
   return errors
 }
 
+// Figma "Create an account". Figma's form has no password box; PaySplit keeps one
+// because the Login window asks for a password (see BUILD_NOTES, S1).
 export default function SignupPage() {
   const navigate = useNavigate()
   const [form, setForm] = useState<Form>({ first_name: '', last_name: '', email: '', password: '', confirm_password: '' })
@@ -64,17 +65,14 @@ export default function SignupPage() {
             value={form.confirm_password} onChange={set('confirm_password')} error={errors.confirm_password} />
         </div>
         <div className="border-t border-slate-200 px-6 py-6 sm:px-10">
-          <Button type="submit" loading={signup.isPending} className="w-full">
-            Confirm
-          </Button>
+          <Button type="submit" loading={signup.isPending} className="w-full">Confirm</Button>
           <p className="mt-4 text-center text-sm text-slate-600">
             Already have an account?{' '}
-            <Link to="/login" className="font-semibold text-brand-600 underline">
-              Sign in
-            </Link>
+            <Link to="/login" className="font-semibold text-brand-600 underline">Sign in</Link>
           </p>
         </div>
       </form>
+
     </AuthShell>
   )
 }

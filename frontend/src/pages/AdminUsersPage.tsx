@@ -22,7 +22,13 @@ function ordinal(n: number) {
   return n + (s[(v - 20) % 10] || s[v] || s[0])
 }
 
+// A new search from the top bar's search button starts the list afresh.
 export default function AdminUsersPage() {
+  const [params] = useSearchParams()
+  return <UsersList key={params.get('search') ?? ''} />
+}
+
+function UsersList() {
   const [params] = useSearchParams()
   const [search, setSearch] = useState(params.get('search') ?? '')
   const [debounced, setDebounced] = useState(search.trim())

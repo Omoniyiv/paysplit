@@ -1,9 +1,8 @@
-import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Modal } from './Modal'
 import { Alert, Spinner } from './ui'
 import { api } from '../lib/api'
-import { formatDateTime, formatNaira, humanize } from '../lib/money'
+import { formatNaira } from '../lib/money'
 import { activityStatus } from '../lib/labels'
 import type { ActivityDetail, ActivityItem } from '../lib/types'
 
@@ -31,12 +30,12 @@ export function ReceiptDialog({
         </p>
       )}
       {detail.isError && <Alert>{detail.error.message}</Alert>}
-      {detail.data && <Receipt data={detail.data} showSplitLink={apiBase === ''} />}
+      {detail.data && <Receipt data={detail.data} />}
     </Modal>
   )
 }
 
-function Receipt({ data, showSplitLink }: { data: ActivityDetail; showSplitLink: boolean }) {
+function Receipt({ data }: { data: ActivityDetail }) {
   const { item: it, details: d } = data
   const st = activityStatus(it.status)
   const heading = {
@@ -52,60 +51,47 @@ function Receipt({ data, showSplitLink }: { data: ActivityDetail; showSplitLink:
     transfer: 'Bank transfer',
   }[it.kind]
 
+  // Figma "Transaction Details": exactly these four rows. A failed transfer also says why it failed,
+  // because the user needs that to fix the recipient's details.
+  const when = new Date(it.occurred_at)
   const rows: [string, string | null | undefined][] = [
-    [
-      it.kind === 'salary' ? 'Received into' : it.kind === 'withdrawal' ? 'From wallet' : 'Recipient / Destination',
-      it.kind === 'transfer' ? it.title.replace(/^Transfer to /, '') : it.destination,
-    ],
-    ['To', it.kind === 'withdrawal' ? 'Salary account' : null],
+    ['Recipient / Destination', it.kind === 'transfer' ? it.title.replace(/^Transfer to /, '') : it.destination],
     ['Destination Type', type],
-    ['Category', humanize(it.category)],
-    ['Bank', d.bank_name],
-    ['Account', d.account_number_masked],
-    ['Account name', d.account_name],
-    ['Narration', d.narration],
-    ['Split rule', d.rule_name],
-    ['Timestamp', formatDateTime(it.occurred_at)],
-    ['Completed', d.completed_at ? formatDateTime(d.completed_at) : null],
-    ['Settlement Reference', it.reference],
-    ['Provider reference', d.provider_reference],
-    ['Transfer fee (paid by PaySplit)', d.fee_kobo ? formatNaira(d.fee_kobo) : null],
-    ['Failure reason', d.failure_reason],
+    [
+      'Timestamp',
+      `${when.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} at ${when.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`,
+    ],
+    ['Settlement Reference', `Ref: ${it.reference}`],
+    ['Failure reason', it.status === 'failed' ? d.failure_reason : null],
   ]
 
   return (
     <div>
-      <div className="print-area space-y-4">
-        <div className="rounded-2xl bg-slate-50 p-6 text-center">
-          <p className="text-sm text-slate-600">{heading}</p>
-          <p className="mt-1 text-4xl font-semibold text-slate-900">{formatNaira(it.amount_kobo)}</p>
-          <span className={`mt-3 inline-block rounded-full px-3 py-1 text-xs font-medium ${st.cls}`}>{st.label}</span>
-          {it.simulated && <p className="mt-2 text-xs text-slate-500">Sandbox payment: no real money moved.</p>}
+      <div className="print-area -mx-6 bg-slate-50 px-6 py-6 sm:-mx-8 sm:px-8">
+        <div className="bg-white">
+          <div className="border-b border-slate-100 p-6 text-center">
+            <p className="text-sm text-slate-700">{heading}</p>
+            <p className="mt-1 text-4xl font-semibold text-slate-900">{formatNaira(it.amount_kobo)}</p>
+            <span className={`mt-3 inline-block rounded-full px-3 py-1 text-xs font-medium ${st.cls}`}>{st.label}</span>
+          </div>
+          <dl className="space-y-4 p-6 text-sm">
+            {rows
+              .filter(([, v]) => v)
+              .map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-6">
+                  <dt className="text-slate-500">{k}</dt>
+                  <dd className="break-all text-right font-medium text-slate-900">{v}</dd>
+                </div>
+              ))}
+          </dl>
         </div>
-        <dl className="divide-y divide-slate-100 text-sm">
-          {rows
-            .filter(([, v]) => v)
-            .map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-6 py-2.5">
-                <dt className="text-slate-500">{k}</dt>
-                <dd className="break-all text-right font-medium text-slate-900">{v}</dd>
-              </div>
-            ))}
-        </dl>
       </div>
-      <div className="no-print mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-sm">
-        {it.execution_id && showSplitLink ? (
-          <Link to={`/app/transactions/${it.execution_id}`} className="font-medium text-brand-600 hover:underline">
-            View the whole split →
-          </Link>
-        ) : (
-          <span />
-        )}
-        <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 font-medium text-slate-700 hover:text-slate-900">
+      <div className="no-print -mx-6 flex justify-end border-t border-slate-100 px-6 pt-5 sm:-mx-8 sm:px-8">
+        <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-2 font-medium text-slate-900 hover:text-slate-700">
           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d="M12 15V4m0 0-4 4m4-4 4 4M5 14v5h14v-5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          Export (print or save as PDF)
+          Export
         </button>
       </div>
     </div>

@@ -14,8 +14,12 @@ import (
 )
 
 const (
-	sessionCookie   = "ps_session"
-	sessionDuration = 7 * 24 * time.Hour
+	sessionCookie = "ps_session"
+	// "Remember for 30 days" ticked: the cookie survives closing the browser for 30 days.
+	rememberDuration = 30 * 24 * time.Hour
+	// Not ticked: the browser forgets the cookie when it closes, and the server stops
+	// accepting it after 12 hours anyway.
+	shortDuration = 12 * time.Hour
 )
 
 // A real bcrypt hash used only to keep login timing equal when the email doesn't exist.
@@ -55,6 +59,7 @@ func UserFrom(ctx context.Context) (User, bool) {
 type loginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	Remember bool   `json:"remember"` // Figma "Remember for 30 days"
 }
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
@@ -97,36 +102,49 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 	if verifiedAt == nil {
 		httpx.WriteError(w, http.StatusForbidden, "email_not_verified",
-			"Please verify your email before signing in. Check your inbox or request a new link.")
+			"Please verify your email before signing in. Enter the code we emailed you, or request a new one.")
 		return
 	}
 
+	if !h.startSession(w, r, userID, req.Remember) {
+		return
+	}
+	h.audit(ctx, &userID, "login.success", r)
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"message": "Signed in."})
+}
+
+// startSession stores a new session and sets the cookie. It returns false (after answering) on failure.
+func (h *Handler) startSession(w http.ResponseWriter, r *http.Request, userID string, remember bool) bool {
 	plain, hash, err := newToken()
 	if err != nil {
 		h.internalError(w, "create session token", err)
-		return
+		return false
 	}
-	_, err = h.Pool.Exec(ctx,
+	lifetime := shortDuration
+	if remember {
+		lifetime = rememberDuration
+	}
+	if _, err := h.Pool.Exec(r.Context(),
 		`INSERT INTO sessions (token_hash, user_id, expires_at, user_agent, ip)
 		 VALUES ($1, $2, $3, $4, $5)`,
-		hash, userID, time.Now().Add(sessionDuration), r.UserAgent(), httpx.ClientIP(r),
-	)
-	if err != nil {
+		hash, userID, time.Now().Add(lifetime), r.UserAgent(), httpx.ClientIP(r),
+	); err != nil {
 		h.internalError(w, "store session", err)
-		return
+		return false
 	}
-
-	http.SetCookie(w, &http.Cookie{
+	cookie := &http.Cookie{
 		Name:     sessionCookie,
 		Value:    plain,
 		Path:     "/",
-		MaxAge:   int(sessionDuration.Seconds()),
 		HttpOnly: true,
 		Secure:   h.SecureCookies,
 		SameSite: http.SameSiteLaxMode,
-	})
-	h.audit(ctx, &userID, "login.success", r)
-	httpx.WriteJSON(w, http.StatusOK, map[string]string{"message": "Signed in."})
+	}
+	if remember {
+		cookie.MaxAge = int(rememberDuration.Seconds())
+	}
+	http.SetCookie(w, cookie)
+	return true
 }
 
 func writeBadCredentials(w http.ResponseWriter) {

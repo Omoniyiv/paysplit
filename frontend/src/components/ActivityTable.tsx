@@ -58,6 +58,7 @@ export function ActivityTable({
   destinationId,
   emptyText = 'Salary and splits will be displayed here.',
   apiBase = '',
+  initialSearch = '',
 }: {
   title: string
   pageSize?: number
@@ -69,11 +70,12 @@ export function ActivityTable({
   destinationId?: string // show only one wallet's or beneficiary's activity
   emptyText?: string
   apiBase?: string // '' = the signed-in user; '/admin/users/<id>/view' = an admin looking at that user
+  initialSearch?: string // from the top bar's search button
 }) {
   const [chosen, setFilter] = useState<ActivityFilter>(filters[0].value)
   const filter = fixedType ?? chosen
-  const [search, setSearch] = useState('')
-  const [debounced, setDebounced] = useState('')
+  const [search, setSearch] = useState(initialSearch)
+  const [debounced, setDebounced] = useState(initialSearch)
   const [page, setPage] = useState(1)
   const [open, setOpen] = useState<ActivityItem | null>(null)
 

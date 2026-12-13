@@ -7,7 +7,7 @@ import { RuleForm } from '../components/RuleForm'
 import { api } from '../lib/api'
 import { formatBps, formatDateTime, formatNaira, koboToInput, parseNaira } from '../lib/money'
 import { notApplicable, skipLabel } from '../lib/labels'
-import { conditionLabel, modeLabel, planSplit } from '../lib/plan'
+import { planSplit } from '../lib/plan'
 import type { Beneficiary, Insights, Rule, Settings, Wallet } from '../lib/types'
 
 // One colour per rule in the allocation bar (cycled if there are more rules than colours).
@@ -235,12 +235,9 @@ export default function RulesPage() {
                 <caption className="sr-only">Your split rules, in priority order</caption>
                 <thead className="text-slate-500">
                   <tr className="border-b border-slate-100">
-                    <th scope="col" className="py-2 pr-3 font-medium">#</th>
                     <th scope="col" className="py-2 pr-4 font-medium">Rule Name</th>
                     <th scope="col" className="py-2 pr-4 font-medium">Destination</th>
                     <th scope="col" className="py-2 pr-4 font-medium">Method</th>
-                    <th scope="col" className="py-2 pr-4 font-medium">Condition</th>
-                    <th scope="col" className="py-2 pr-4 font-medium">Mode</th>
                     <th scope="col" className="py-2 pr-4 font-medium">Date Created</th>
                     <th scope="col" className="py-2 pr-4 text-right font-medium">Allocated This Month</th>
                     <th scope="col" className="py-2 text-right font-medium">Action</th>
@@ -252,10 +249,6 @@ export default function RulesPage() {
                     const isActive = r.status === 'active'
                     return (
                       <tr key={r.id} className="border-b border-slate-50">
-                        <td className="py-3 pr-3 text-slate-500">
-                          <span className="sr-only">Priority </span>
-                          {r.priority}
-                        </td>
                         <td className="py-3 pr-4">
                           <span className="font-medium text-slate-900">{r.name}</span>{' '}
                           <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-medium capitalize ${STATUS_LOOK[r.status]}`}>{r.status}</span>
@@ -264,15 +257,6 @@ export default function RulesPage() {
                           {r.destination_name} <span className="text-slate-500">({r.destination_type === 'wallet' ? 'wallet' : 'bank transfer'})</span>
                         </td>
                         <td className="py-3 pr-4 font-medium">{ruleValue(r)}</td>
-                        <td className="py-3 pr-4 text-slate-700">{conditionLabel(r, formatNaira)}</td>
-                        <td className="py-3 pr-4 text-slate-700">
-                          {modeLabel(r, formatNaira)}
-                          {r.execution_mode === 'monthly_target' && r.monthly_target_kobo ? (
-                            <span className="block text-xs text-slate-500">
-                              {Math.min(100, Math.round(((r.allocated_this_month_kobo ?? 0) / r.monthly_target_kobo) * 100))}% reached
-                            </span>
-                          ) : null}
-                        </td>
                         <td className="whitespace-nowrap py-3 pr-4 text-slate-600">{formatDateTime(r.created_at)}</td>
                         <td className="py-3 pr-4 text-right font-medium">{formatNaira(r.allocated_this_month_kobo ?? 0)}</td>
                         <td className="py-3">

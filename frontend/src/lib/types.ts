@@ -292,7 +292,8 @@ export type Settings = {
   notifications: NotificationPrefs
 }
 
-// GET /api/analytics?period=
+// Analytics was removed (greyed out in Figma). These two types stay only until
+// pages/AnalyticsPage.tsx is deleted with git rm; then they can go too.
 export type AnalyticsPeriod = 'this_month' | 'last_month' | 'last_3_months' | 'this_year'
 export type Analytics = {
   period: AnalyticsPeriod

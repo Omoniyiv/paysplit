@@ -88,7 +88,7 @@ function AdminCard({ settings, photoVersion }: { settings: Settings; photoVersio
         </button>
         <div className="min-w-0">
           <p className="truncate text-2xl font-medium text-slate-900">{settings.first_name} {settings.last_name}</p>
-          <p className="text-sm text-slate-500">Administrator</p>
+          <p className="text-sm text-slate-500">Super Admin</p>
         </div>
       </div>
       <input

@@ -164,6 +164,8 @@ func main() {
 			a.Post("/register", authHandler.Register)
 			a.Post("/verify-email", authHandler.VerifyEmail)
 			a.Post("/resend-verification", authHandler.ResendVerification)
+			a.Post("/forgot-password", authHandler.ForgotPassword)
+			a.Post("/reset-password", authHandler.ResetPassword)
 			a.Post("/login", authHandler.Login)
 			a.Post("/logout", authHandler.Logout)
 		})
@@ -195,7 +197,6 @@ func main() {
 			p.Get("/activity/export", activityHandler.Export)
 			p.Get("/activity/{kind}/{id}", activityHandler.Detail)
 			p.Get("/insights", activityHandler.Insights)
-			p.Get("/analytics", activityHandler.Analytics)
 
 			p.Route("/wallets", func(wr chi.Router) {
 				wr.Get("/", destHandler.ListWallets)
@@ -243,6 +244,7 @@ func main() {
 				ar.Get("/overview", adminHandler.Overview)
 				ar.Get("/users", adminHandler.Users)
 				ar.Get("/users/{userID}", adminHandler.UserDetail)
+				ar.With(adminHandler.ActAs).Delete("/users/{userID}/beneficiaries/{id}", destHandler.DeleteBeneficiary)
 				// Read-only window into one user's data, through the user's own GET routes (see admin/view.go).
 				ar.Route("/users/{userID}/view", func(v chi.Router) {
 					v.Use(adminHandler.ViewAs)

@@ -1,7 +1,5 @@
-
-
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AuthShell } from '../components/AuthShell'
 import { Alert, Button, PasswordField, TextField } from '../components/ui'
@@ -12,26 +10,29 @@ function safeNext(next: string | null) {
   return next && next.startsWith('/') && !next.startsWith('//') ? next : '/app'
 }
 
+// Figma "Welcome back!": email, password, Remember for 30 days, Forgot password.
 export default function LoginPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [params] = useSearchParams()
   const queryClient = useQueryClient()
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(params.get('email') ?? '')
   const [password, setPassword] = useState('')
+  const [remember, setRemember] = useState(false)
+  const notice = (location.state as { notice?: string } | null)?.notice
 
   const login = useMutation({
-    mutationFn: () => api.post('/auth/login', { email, password }),
+    mutationFn: () => api.post('/auth/login', { email, password, remember }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['me'] })
       navigate(safeNext(params.get('next')), { replace: true })
     },
   })
-  const resend = useMutation({ mutationFn: () => api.post('/auth/resend-verification', { email }) })
-
   const error = login.error instanceof ApiError ? login.error : null
+  const codeLink = `/check-email?email=${encodeURIComponent(email.trim())}`
 
   return (
-    <AuthShell title="Welcome back!" subtitle="Please enter your details to log in to your account">
+    <AuthShell title="Welcome back!" subtitle="Please enter your details, to log in to your account">
       <form
         noValidate
         onSubmit={(e) => {
@@ -40,17 +41,11 @@ export default function LoginPage() {
         }}
       >
         <div className="space-y-5 px-6 pb-6 sm:px-10">
+          {notice && !error && <Alert tone="success">{notice}</Alert>}
           {error?.code === 'email_not_verified' ? (
             <Alert tone="info">
               {error.message}{' '}
-              <button
-                type="button"
-                className="font-semibold underline"
-                onClick={() => resend.mutate()}
-                disabled={resend.isPending || resend.isSuccess}
-              >
-                {resend.isSuccess ? 'New link sent. Check your inbox.' : 'Send a new link'}
-              </button>
+              <Link to={codeLink} className="font-semibold underline">Enter or resend the code</Link>
             </Alert>
           ) : error ? (
             <Alert>{error.message}</Alert>
@@ -71,6 +66,23 @@ export default function LoginPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <label className="flex items-center gap-2 text-slate-700">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+                className="size-4 rounded accent-brand-500"
+              />
+              Remember for 30 days
+            </label>
+            <Link
+              to={`/forgot-password?email=${encodeURIComponent(email.trim())}`}
+              className="font-medium text-brand-600 hover:underline"
+            >
+              Forgot password
+            </Link>
+          </div>
         </div>
         <div className="border-t border-slate-200 px-6 py-6 sm:px-10">
           <Button type="submit" loading={login.isPending} className="w-full">
@@ -79,7 +91,7 @@ export default function LoginPage() {
           <p className="mt-4 text-center text-sm text-slate-600">
             Don't have an account?{' '}
             <Link to="/signup" className="font-semibold text-brand-600 underline">
-              Create one
+              Create One
             </Link>
           </p>
         </div>

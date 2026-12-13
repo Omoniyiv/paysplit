@@ -16,7 +16,6 @@ import WalletDetailPage from './pages/WalletDetailPage'
 import BeneficiaryDetailPage from './pages/BeneficiaryDetailPage'
 import RulesPage from './pages/RulesPage'
 import TransactionsPage from './pages/TransactionsPage'
-import SplitDetailPage from './pages/SplitDetailPage'
 import AdminTransfersPage from './pages/AdminTransfersPage'
 import { RequireAdmin } from './components/RequireAdmin'
 import { AdminLayout } from './components/AdminLayout'
@@ -24,7 +23,9 @@ import AdminLoginPage from './pages/AdminLoginPage'
 import AdminOverviewPage from './pages/AdminOverviewPage'
 import AdminUsersPage from './pages/AdminUsersPage'
 import ProfilePage from './pages/ProfilePage'
-import AnalyticsPage from './pages/AnalyticsPage'
+import ForgotPasswordPage from './pages/ForgotPassword'
+import ResetPasswordPage from './pages/ResetPassword'
+import LegalPage from './pages/LegalPage'
 import AdminUserPage from './pages/AdminUserPage'
 import AdminSettingsPage from './pages/AdminSettingsPage'
 
@@ -37,19 +38,21 @@ export default function App() {
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/check-email" element={<CheckEmailPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/terms" element={<LegalPage kind="terms" />} />
+      <Route path="/privacy" element={<LegalPage kind="privacy" />} />
 
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>
           <Route path="/app" element={<AppHome />} />
           <Route path="/app/kyc" element={<KycPage />} />
           <Route path="/app/transactions" element={<TransactionsPage />} />
-          <Route path="/app/transactions/:id" element={<SplitDetailPage />} />
           <Route path="/app/wallets" element={<WalletsPage />} />
           <Route path="/app/wallets/:id" element={<WalletDetailPage />} />
           <Route path="/app/wallets/beneficiaries/:id" element={<BeneficiaryDetailPage />} />
           <Route path="/app/rules" element={<RulesPage />} />
           <Route path="/app/settings" element={<ProfilePage />} />
-          <Route path="/app/analytics" element={<AnalyticsPage />} />
         </Route>
       </Route>
 

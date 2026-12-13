@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
-import { Alert, Spinner } from '../components/ui'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Alert, Button, Spinner } from '../components/ui'
+import { Modal } from '../components/Modal'
 import { Avatar } from '../components/Avatar'
 import { CopyButton } from '../components/CopyButton'
 import { CategoryIcon } from '../components/CategoryIcon'
 import { KycBadge } from '../components/KycBadge'
 import { ActivityTable, type FilterOption } from '../components/ActivityTable'
-import { api } from '../lib/api'
+import { api, ApiError } from '../lib/api'
 import { categoryStyle, walletStyle } from '../lib/categories'
 import { formatDay, formatNaira, formatBps, humanize, ordinal } from '../lib/money'
 import type { AdminUserDetail, Beneficiary, Rule, SalaryAccountInfo, Wallet } from '../lib/types'
@@ -223,14 +224,13 @@ function RulesTab({ base }: { base: string }) {
             <th scope="col" className="px-4 py-3 font-medium">Rule Name</th>
             <th scope="col" className="px-4 py-3 font-medium">Destination</th>
             <th scope="col" className="px-4 py-3 font-medium">Method</th>
-            <th scope="col" className="px-4 py-3 font-medium">Status</th>
             <th scope="col" className="px-4 py-3 font-medium">Date Created</th>
             <th scope="col" className="px-4 py-3 text-right font-medium">Allocated This Month</th>
           </tr>
         </thead>
         <tbody>
           {shown.length === 0 && (
-            <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-500">No rules match.</td></tr>
+            <tr><td colSpan={5} className="px-4 py-6 text-center text-slate-500">No rules match.</td></tr>
           )}
           {shown.map((r) => (
             <tr key={r.id} className="border-b border-slate-50 last:border-0">
@@ -239,7 +239,6 @@ function RulesTab({ base }: { base: string }) {
                 {r.destination_name} ({r.destination_type === 'wallet' ? 'wallet' : 'bank transfer'})
               </td>
               <td className="px-4 py-3">{r.method === 'fixed' ? formatNaira(r.amount_kobo ?? 0) : formatBps(r.percentage_bps ?? 0)}</td>
-              <td className="px-4 py-3 capitalize">{r.status}</td>
               <td className="whitespace-nowrap px-4 py-3">{new Date(r.created_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</td>
               <td className="px-4 py-3 text-right font-medium">{formatNaira(r.allocated_this_month_kobo ?? 0)}</td>
             </tr>
@@ -302,6 +301,20 @@ function WalletsTab({ base }: { base: string }) {
 }
 
 function BeneficiaryTab({ base }: { base: string }) {
+  const queryClient = useQueryClient()
+  const [viewing, setViewing] = useState<Beneficiary | null>(null)
+  const [removing, setRemoving] = useState<Beneficiary | null>(null)
+  // base is /admin/users/<id>/view; the delete route is /admin/users/<id>/beneficiaries/<b>
+  const userBase = base.replace(/\/view$/, '')
+  const remove = useMutation({
+    mutationFn: (b: Beneficiary) => api.del(`${userBase}/beneficiaries/${b.id}`),
+    onSuccess: () => {
+      setRemoving(null)
+      queryClient.invalidateQueries({ queryKey: ['admin-view', base] })
+      queryClient.invalidateQueries({ queryKey: ['admin-user'] })
+    },
+  })
+  const removeError = remove.error instanceof ApiError ? remove.error : null
   const list = useQuery({ queryKey: ['admin-view', base, 'beneficiaries'], queryFn: () => api.get<Beneficiary[]>(`${base}/beneficiaries`) })
   const rules = useQuery({ queryKey: ['admin-view', base, 'rules'], queryFn: () => api.get<Rule[]>(`${base}/rules`) })
   const salary = useQuery({ queryKey: ['admin-view', base, 'salary'], queryFn: () => api.get<SalaryAccountInfo>(`${base}/salary-account`) })
@@ -329,11 +342,12 @@ function BeneficiaryTab({ base }: { base: string }) {
             <th scope="col" className="px-4 py-3 font-medium">Account Number</th>
             <th scope="col" className="px-4 py-3 font-medium">Category</th>
             <th scope="col" className="px-4 py-3 font-medium">Next split</th>
+            <th scope="col" className="px-4 py-3 text-right font-medium">Action</th>
           </tr>
         </thead>
         <tbody>
           {shown.length === 0 && (
-            <tr><td colSpan={5} className="px-4 py-6 text-center text-slate-500">No beneficiaries match.</td></tr>
+            <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-500">No beneficiaries match.</td></tr>
           )}
           {shown.map((b) => {
             const active = ruleFor.get(b.id)?.status === 'active'
@@ -346,11 +360,50 @@ function BeneficiaryTab({ base }: { base: string }) {
                   <span className={`rounded-lg border border-slate-200 px-2.5 py-1 ${categoryStyle(b.category).fg}`}>{humanize(b.category)}</span>
                 </td>
                 <td className="px-4 py-3 font-medium">{active && next ? formatDay(next) : '—'}</td>
+                <td className="px-4 py-3">
+                  <div className="flex justify-end gap-1">
+                    <button type="button" onClick={() => setViewing(b)} aria-label={`View ${b.name}`} title="View"
+                      className="rounded-lg p-1.5 text-slate-700 hover:bg-slate-100">
+                      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
+                      </svg>
+                    </button>
+                    <button type="button" onClick={() => { remove.reset(); setRemoving(b) }} aria-label={`Delete ${b.name}`} title="Delete"
+                      className="rounded-lg p-1.5 text-red-600 hover:bg-red-50">
+                      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                  </div>
+                </td>
               </tr>
             )
           })}
         </tbody>
       </table>
+      {viewing && (
+        <Modal title={viewing.name} onClose={() => setViewing(null)}>
+          <dl className="space-y-3 text-sm">
+            <Row label="Bank Name" value={viewing.bank_name} />
+            <Row label="Account Number" value={viewing.account_number} />
+            <Row label="Account Name" value={viewing.account_name ?? '—'} />
+            <Row label="Category" value={humanize(viewing.category)} />
+            <Row label="Narration" value={viewing.narration ?? '—'} />
+          </dl>
+        </Modal>
+      )}
+      {removing && (
+        <Modal title={`Delete ${removing.name}?`} onClose={() => setRemoving(null)} busy={remove.isPending}>
+          <p className="-mt-4 text-slate-600">
+            This removes the beneficiary from this user's account. Past transfers stay in their history.
+          </p>
+          {removeError && <div className="mt-4"><Alert>{removeError.message}</Alert></div>}
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            <Button variant="secondary" onClick={() => setRemoving(null)} disabled={remove.isPending}>Cancel</Button>
+            <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate(removing)}>Delete</Button>
+          </div>
+        </Modal>
+      )}
     </TableBox>
   )
 }

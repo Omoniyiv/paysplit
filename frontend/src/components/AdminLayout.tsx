@@ -1,8 +1,10 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Logo } from './Logo'
 import { Button } from './ui'
 import { Avatar } from './Avatar'
+import { NotificationsButton, SearchButton } from './TopBarTools'
+import type { AdminOverview, AdminTransfer } from '../lib/types'
 import { useMe } from '../lib/auth'
 import { api } from '../lib/api'
 
@@ -25,6 +27,23 @@ export function AdminLayout() {
     },
   })
   const firstName = me.data?.first_name ?? ''
+
+  // The admin's bell: people waiting for identity verification, and bank transfers waiting for approval.
+  const overview = useQuery({ queryKey: ['admin-overview'], queryFn: () => api.get<AdminOverview>('/admin/overview') })
+  const waiting = useQuery({
+    queryKey: ['admin-transfers', 'awaiting_authorization'],
+    queryFn: () => api.get<AdminTransfer[]>('/admin/transfers?status=awaiting_authorization'),
+  })
+  const unverified = overview.data?.unverified_users ?? 0
+  const toApprove = waiting.data?.length ?? 0
+  const notes = [
+    ...(unverified > 0
+      ? [{ text: `${unverified} user${unverified === 1 ? ' is' : 's are'} not identity-verified yet.`, to: '/admin/users' }]
+      : []),
+    ...(toApprove > 0
+      ? [{ text: `${toApprove} bank transfer${toApprove === 1 ? ' is' : 's are'} waiting for approval.`, to: '/admin/transfers' }]
+      : []),
+  ]
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -60,6 +79,8 @@ export function AdminLayout() {
             <Link to="/app" className="hidden text-sm font-medium text-slate-600 hover:text-slate-900 sm:inline">
               My account
             </Link>
+            <SearchButton to="/admin/users" placeholder="Search users by name or email" />
+            <NotificationsButton notes={notes} />
             <Link
               to="/admin/settings"
               className="hidden items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50 md:inline-flex"

@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMe } from '../lib/auth'
 import { api } from '../lib/api'
 import { walletStyle } from '../lib/categories'
 import { formatDay, formatNaira, humanize } from '../lib/money'
-import type { Insights, SalaryAccountInfo, User, Wallet } from '../lib/types'
+import type { Insights, SalaryAccountInfo, Wallet } from '../lib/types'
+import { useUserNotifications } from '../lib/notifications'
 import { Alert, Button, Spinner } from '../components/ui'
 import { Modal } from '../components/Modal'
 import { OpenSalaryAccount } from '../components/SalaryWidgets'
@@ -15,7 +16,9 @@ import { ActivityTable } from '../components/ActivityTable'
 import { CashFlowChart } from '../components/charts/CashFlowChart'
 import { PartitionRing } from '../components/charts/PartitionRing'
 import { SetupWizard } from '../components/SetupWizard'
-import { rememberSetupDismissed, setupDismissed } from '../lib/setup'
+import { rememberSetupDismissed, rememberWelcomeSeen, setupDismissed, welcomeSeen } from '../lib/setup'
+import { OnboardingCard } from '../components/OnboardingCard'
+import { WelcomeDialog } from '../components/WelcomeDialog'
 
 function Chevron() {
   return (
@@ -42,23 +45,6 @@ function DashCard({ title, to, linkLabel, children }: { title: string; to?: stri
   )
 }
 
-// The hero's notification card always shows the user's single most useful next step.
-function nextStep(user: User, hasAccount: boolean, activeRules: number, info?: SalaryAccountInfo) {
-  if (user.kyc_status !== 'approved')
-    return { text: 'Welcome to PaySplit. Your next step is to verify your identity so money can move.', to: '/app/kyc', cta: 'Verify now' }
-  if (!hasAccount)
-    return { text: 'Open your salary account to get the account number you give your employer.', to: '#salary-account', cta: 'Open account' }
-  if (activeRules === 0)
-    return { text: 'Create and activate a split rule so each salary is shared automatically.', to: '/app/rules', cta: 'Add a rule' }
-  if (!info?.next_expected_salary_date)
-    return { text: 'Tell us your payday so we can show when your next split will run.', to: '#next-split', cta: 'Set payday' }
-  return {
-    text: `Your next salary is expected on ${formatDay(info.next_expected_salary_date)}. ${activeRules} active rule${activeRules === 1 ? '' : 's'} will run automatically.`,
-    to: '/app/rules',
-    cta: 'View rules',
-  }
-}
-
 export default function AppHome() {
   const me = useMe()
   const user = me.data
@@ -68,8 +54,24 @@ export default function AppHome() {
   const [running, setRunning] = useState(false)
   const [showBalance, setShowBalance] = useState(true)
   const [dialog, setDialog] = useState<'details' | 'payday' | null>(null)
-  const [setupOpen, setSetupOpen] = useState(false)
+  const location = useLocation()
+  // "Continue to Setup Checklist" on the KYC page arrives here with state.setup.
+  const [setupOpen, setSetupOpen] = useState(() => Boolean((location.state as { setup?: boolean } | null)?.setup))
+  const [onboardingOpen, setOnboardingOpen] = useState(false)
+  const [note, setNote] = useState(0)
+  const notes = useUserNotifications()
   const [setupClosed, setSetupClosed] = useState(() => setupDismissed(user?.id))
+  // Figma "Welcome to PaySplit": right after the email code (state.welcome), or the first time a
+  // not-yet-verified user lands here in this browser.
+  const [welcomeOpen, setWelcomeOpen] = useState(
+    () =>
+      Boolean((location.state as { welcome?: boolean } | null)?.welcome) ||
+      (user?.kyc_status === 'not_started' && !welcomeSeen(user?.id)),
+  )
+  function closeWelcome() {
+    setWelcomeOpen(false)
+    rememberWelcomeSeen(user?.id)
+  }
 
   const now = new Date()
   const hour = now.getHours()
@@ -89,12 +91,30 @@ export default function AppHome() {
   const activeRules = insights.data?.active_rules ?? 0
   const balance = account?.balance_kobo ?? 0
   const firstNumber = account?.bank_accounts?.[0]
-  const step = user ? nextStep(user, Boolean(account), activeRules, salary.data) : null
 
   // Setup Checklist (Figma): offered once identity is verified, the salary account is open
   // and no rule is active yet. It opens by itself the first time; after that, from the banner.
   const needsSetup = kycApproved && Boolean(account) && insights.isSuccess && activeRules === 0
   const showSetup = setupOpen || (needsSetup && !setupClosed)
+  const current = Math.min(note, Math.max(0, notes.length - 1))
+
+  // Figma "Complete Onboarding" banner and card: shown until all three steps are done.
+  const onboardingDone = kycApproved && Boolean(account) && activeRules > 0
+  const onboardingSteps = [
+    { title: 'Signup Account', text: 'Create your Paysplit account', done: true },
+    { title: 'Complete KYC', text: 'Verify using a government-issued ID', done: kycApproved, action: { label: 'Start', to: '/app/kyc' } },
+    {
+      title: 'Setup Checklist',
+      text: account || !kycApproved ? 'Add salary source and set your first rule.' : 'Open your salary account, then set your first rule.',
+      done: activeRules > 0,
+      action: !kycApproved
+        ? { label: 'Start', to: '/app/kyc' }
+        : !account
+          ? { label: 'Start', to: '#salary-account' }
+          : { label: 'Start', onClick: () => setSetupOpen(true) },
+    },
+  ]
+
   function closeSetup() {
     setSetupOpen(false)
     setSetupClosed(true)
@@ -121,22 +141,42 @@ export default function AppHome() {
             <p className="mt-2 text-sm text-slate-300">{today}</p>
           </div>
 
-          {step && (
-            <div className="max-w-sm rounded-2xl border border-white/10 bg-white/10 p-5 backdrop-blur" role="status">
-              <div className="flex items-center justify-between text-sm">
-                <span className="flex items-center gap-2 font-medium">
-                  <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4" strokeLinecap="round" />
-                  </svg>
-                  Notification
-                </span>
-                {step.to.startsWith('#') ? (
-                  <a href={step.to} className="text-brand-100 hover:underline">{step.cta}</a>
-                ) : (
-                  <Link to={step.to} className="text-brand-100 hover:underline">{step.cta}</Link>
+          {notes.length > 0 && (
+            <div className="relative w-full max-w-sm">
+              {/* the cards stacked behind, as in Figma */}
+              {notes.length > 1 && (
+                <div aria-hidden="true" className="absolute inset-y-4 -right-3 left-6 rounded-2xl border border-white/10 bg-white/5" />
+              )}
+              <section aria-label="Notifications" className="relative rounded-2xl border border-white/10 bg-[#0b1a2a] p-5">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="flex items-center gap-2 font-medium">
+                    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4" strokeLinecap="round" />
+                    </svg>
+                    Notification
+                  </span>
+                  {notes[current].to.startsWith('#') ? (
+                    <a href={notes[current].to} className="text-brand-500 hover:underline">View ›</a>
+                  ) : (
+                    <Link to={notes[current].to} className="text-brand-500 hover:underline">View ›</Link>
+                  )}
+                </div>
+                <p className="mt-5 min-h-16 leading-relaxed text-slate-100" aria-live="polite">{notes[current].text}</p>
+                {notes.length > 1 && (
+                  <div className="mt-4 flex justify-center gap-1.5">
+                    {notes.map((n, i) => (
+                      <button
+                        key={n.text}
+                        type="button"
+                        onClick={() => setNote(i)}
+                        aria-label={`Notification ${i + 1} of ${notes.length}`}
+                        aria-current={i === current ? 'true' : undefined}
+                        className={`h-1 rounded-full ${i === current ? 'w-6 bg-brand-500' : 'w-2 bg-white/30'}`}
+                      />
+                    ))}
+                  </div>
                 )}
-              </div>
-              <p className="mt-3 text-sm leading-relaxed text-slate-100">{step.text}</p>
+              </section>
             </div>
           )}
 
@@ -151,9 +191,6 @@ export default function AppHome() {
                 <path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </a>
-            <Link to="/app/analytics" className="inline-flex h-12 items-center rounded-xl border border-white/20 px-4 font-medium hover:bg-white/10">
-              Analytics
-            </Link>
             <Link to="/app/wallets?create=1" className="inline-flex h-12 items-center rounded-xl border border-white/20 px-4 font-medium hover:bg-white/10">
               + Create Wallet
             </Link>
@@ -162,37 +199,36 @@ export default function AppHome() {
         </div>
       </section>
 
-      {/* ---------- Onboarding banner ---------- */}
-      {user && (!kycApproved || (salary.data && !account)) && (
-        <div className="flex flex-col gap-4 rounded-2xl border border-brand-100 bg-brand-50 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-semibold text-brand-700">Complete Onboarding</h2>
-            <p className="text-sm text-slate-600">
-              Verify your account to unlock splitting and get a dedicated salary account number.
-            </p>
+      {welcomeOpen && user && <WelcomeDialog firstName={user.first_name} onClose={closeWelcome} />}
+
+      {user && !onboardingDone && insights.isSuccess && (
+        <div className="flex flex-col gap-4 rounded-2xl border border-brand-100 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <svg viewBox="0 0 40 48" className="h-12 w-10 shrink-0" aria-hidden="true">
+              <rect x="6" y="2" width="30" height="40" rx="4" className="fill-slate-100 stroke-slate-200" />
+              <rect x="3" y="5" width="30" height="40" rx="4" className="fill-white stroke-slate-200" />
+              <circle cx="18" cy="18" r="5" className="fill-brand-500" />
+              <path d="M10 31c1-6 15-6 16 0z" className="fill-brand-500" />
+              <rect x="10" y="35" width="16" height="2.5" rx="1" className="fill-brand-300" />
+            </svg>
+            <div>
+              <h2 className="font-medium text-slate-900"><span className="text-brand-600">Complete</span> Onboarding</h2>
+              <p className="text-sm text-slate-700">Verify your account to unlock splitting and get a dedicated account number</p>
+            </div>
           </div>
-          {!kycApproved ? (
-            <Link to="/app/kyc" className="inline-flex h-12 items-center justify-center rounded-xl bg-brand-500 px-5 font-medium text-white hover:bg-brand-600">
-              Complete Onboarding →
-            </Link>
-          ) : (
-            <a href="#salary-account" className="inline-flex h-12 items-center justify-center rounded-xl bg-brand-500 px-5 font-medium text-white hover:bg-brand-600">
-              Open salary account →
-            </a>
-          )}
+          <Button onClick={() => setOnboardingOpen(true)}>Complete Onboarding →</Button>
         </div>
       )}
-
-      {needsSetup && !showSetup && (
-        <div className="flex flex-col gap-4 rounded-2xl border border-brand-100 bg-brand-50 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-semibold text-brand-700">Configure your Salary Partitions</h2>
-            <p className="text-sm text-slate-600">
-              4 quick steps: your salary, a wallet, a recipient and your first split rule.
-            </p>
-          </div>
-          <Button onClick={() => setSetupOpen(true)}>Start setup →</Button>
-        </div>
+      {onboardingOpen && (
+        <Modal title="Complete Onboarding" onClose={() => setOnboardingOpen(false)} hideHeader>
+          <OnboardingCard
+            steps={onboardingSteps.map((s) =>
+              s.action?.onClick
+                ? { ...s, action: { ...s.action, onClick: () => { setOnboardingOpen(false); s.action!.onClick!() } } }
+                : s,
+            )}
+          />
+        </Modal>
       )}
       {showSetup && <SetupWizard onClose={closeSetup} />}
 
@@ -304,30 +340,32 @@ export default function AppHome() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-medium text-slate-700">Salary Partition</h2>
-            <Link to="/app/rules" className="text-sm font-medium text-brand-600 hover:underline">See rules</Link>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">This month, plus what's still on your salary account.</p>
-          <div className="mt-4">
-            <PartitionRing
-              walletsKobo={thisMonth?.to_wallets_kobo ?? 0}
-              beneficiariesKobo={thisMonth?.to_beneficiaries_kobo ?? 0}
-              remainingKobo={balance}
-            />
-          </div>
-          <div className="mt-6 grid grid-cols-2 gap-3">
-            <Link to="/app/wallets" className="border-l-4 border-brand-500 pl-3 hover:bg-slate-50">
-              <p className="font-semibold text-slate-900">{formatNaira(thisMonth?.to_wallets_kobo ?? 0)}</p>
-              <p className="text-xs text-slate-500">Wallets</p>
-            </Link>
-            <Link to="/app/transactions" className="border-l-4 border-ink-900 pl-3 hover:bg-slate-50">
-              <p className="font-semibold text-slate-900">{formatNaira(thisMonth?.to_beneficiaries_kobo ?? 0)}</p>
-              <p className="text-xs text-slate-500">Beneficiaries</p>
-            </Link>
-          </div>
-        </section>
+        <div className="space-y-6">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-medium text-slate-700">Salary Partition</h2>
+              <Link to="/app/rules" className="text-sm font-medium text-brand-600 hover:underline">See rules</Link>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">This month, plus what's still on your salary account.</p>
+            <div className="mt-4">
+              <PartitionRing
+                walletsKobo={thisMonth?.to_wallets_kobo ?? 0}
+                beneficiariesKobo={thisMonth?.to_beneficiaries_kobo ?? 0}
+                remainingKobo={balance}
+              />
+            </div>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <Link to="/app/wallets" className="border-l-4 border-brand-500 pl-3 hover:bg-slate-50">
+                <p className="font-semibold text-slate-900">{formatNaira(thisMonth?.to_wallets_kobo ?? 0)}</p>
+                <p className="text-xs text-slate-500">Wallets</p>
+              </Link>
+              <Link to="/app/transactions" className="border-l-4 border-ink-900 pl-3 hover:bg-slate-50">
+                <p className="font-semibold text-slate-900">{formatNaira(thisMonth?.to_beneficiaries_kobo ?? 0)}</p>
+                <p className="text-xs text-slate-500">Beneficiaries</p>
+              </Link>
+            </div>
+          </section>
+        </div>
       </div>
 
       {/* ---------- Activity and wallets ---------- */}
