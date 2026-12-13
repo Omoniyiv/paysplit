@@ -269,7 +269,7 @@ export function ActivityTable({
       {list.data && list.data.total > 0 && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
           <span>
-            Showing {list.data.items.length} of {list.data.total} entries
+            Showing {list.data.items.length} of {list.data.total} activity entries
           </span>
           {compact ? footer : <Pagination page={page} pages={pages} onChange={setPage} />}
         </div>

@@ -9,6 +9,7 @@ import { CategoryIcon } from '../components/CategoryIcon'
 import { KycBadge } from '../components/KycBadge'
 import { ActivityTable, type FilterOption } from '../components/ActivityTable'
 import { TickBox } from '../components/TickBox'
+import { TargetBar } from '../components/TargetBar'
 import { useTicks } from '../lib/ticks'
 import { api, ApiError } from '../lib/api'
 import { categoryStyle, walletStyle } from '../lib/categories'
@@ -289,21 +290,7 @@ function WalletsTab({ base }: { base: string }) {
                       <span>Target: {formatNaira(w.target_kobo!)}</span>
                       <span className="font-medium">{pct}%</span>
                     </div>
-                    {/* Figma: a dark striped bar with a round knob where the progress ends. */}
-                    <div className="relative mt-2 h-4 rounded-full bg-white/70" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${w.name} target progress`}>
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${pct}%`,
-                          backgroundImage: 'repeating-linear-gradient(135deg, #1e293b 0 4px, #475569 4px 7px)',
-                        }}
-                      />
-                      <span
-                        className="absolute top-1/2 size-6 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-300 bg-gradient-to-b from-white to-slate-300 shadow"
-                        style={{ left: `${pct}%` }}
-                        aria-hidden="true"
-                      />
-                    </div>
+                    <TargetBar pct={pct} label={`${w.name} target progress`} />
                   </div>
                 ) : (
                   <p className="mt-6 text-xs text-slate-600">No target amount</p>

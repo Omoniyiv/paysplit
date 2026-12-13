@@ -866,6 +866,12 @@ from Figma. These changes close every gap found. Owner's decisions are marked �
   - "Total Allocated" has Figma's ›, which jumps down to Transfer History; its note is "Cumulative salary split";
   - Linked Rule card: "Allocation Method & Value", no status pill, "Last Modified: Nov 21, 2025";
   - account number in the normal font; "Narration:".
+- **Destinations page** (Wallets and Beneficiary tabs, checked against Figma):
+  - wallet cards: Figma's striped bar with a knob (`components/TargetBar.tsx`, shared with the admin Wallets tab),
+    a dashed line above "Created: Dec 23 2026 · View wallet →";
+  - "All Wallet Activity" now sits inside the same panel as the cards, as in Figma;
+  - beneficiary table: tick boxes, small text, plain account number, grey outlined category chip, "Nov 25th" for the
+    next split ("—" when no active rule), no account-name second line, "Showing N of M activity entries".
 - **All full activity tables** (Transactions, Transfer History, admin Financial Activity and Wallet activity) now
   use Figma's small one-line rows: long destinations and dates end in "…" (hover shows them whole). The dashboard's
   short list keeps its larger text.
