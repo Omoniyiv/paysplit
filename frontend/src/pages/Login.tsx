@@ -94,6 +94,13 @@ export default function LoginPage() {
               Create One
             </Link>
           </p>
+          {/* Not in Figma: added at the owner's request so admins can find their own sign-in page. */}
+          <p className="mt-2 text-center text-xs text-slate-500">
+            Are you an admin?{' '}
+            <Link to="/admin/login" className="font-medium text-brand-600 hover:underline">
+              Sign in as admin
+            </Link>
+          </p>
         </div>
       </form>
     </AuthShell>

@@ -108,10 +108,21 @@ export default function AppHome() {
       action: !kycApproved
         ? { label: 'Start', to: '/app/kyc' }
         : !account
-          ? { label: 'Start', to: '#salary-account' }
+          ? { label: 'Start', onClick: goToSalaryAccount }
           : { label: 'Start', onClick: () => setSetupOpen(true) },
     },
   ]
+
+  // "Start" on the Setup Checklist step before the salary account exists: the onboarding window closes first
+  // (the wrapper below does that), then we scroll to the "Open salary account" box and put the cursor in it.
+  // The short wait lets the window finish closing, because closing moves focus back to the button that opened it.
+  function goToSalaryAccount() {
+    setTimeout(() => {
+      const box = document.getElementById('salary-account')
+      box?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      box?.querySelector<HTMLInputElement>('input:not([type=radio]):not([disabled])')?.focus({ preventScroll: true })
+    }, 50)
+  }
 
   function closeSetup() {
     setSetupOpen(false)
@@ -237,7 +248,7 @@ export default function AppHome() {
       )}
       {salary.isError && <Alert>{salary.error.message}</Alert>}
       {salary.data && !account && (
-        <div id="salary-account">
+        <div id="salary-account" className="scroll-mt-24">
           <OpenSalaryAccount kycApproved={kycApproved} />
         </div>
       )}

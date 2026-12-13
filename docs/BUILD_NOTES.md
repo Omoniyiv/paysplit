@@ -872,6 +872,12 @@ from Figma. These changes close every gap found. Owner's decisions are marked �
   - "All Wallet Activity" now sits inside the same panel as the cards, as in Figma;
   - beneficiary table: tick boxes, small text, plain account number, grey outlined category chip, "Nov 25th" for the
     next split ("—" when no active rule), no account-name second line, "Showing N of M activity entries".
+- **"Are you an admin? Sign in as admin"** under the user sign-in form (owner's request; not in Figma), so admins can
+  find `/admin/login`. Signing in there still checks the role on the server.
+- **Fix: "Start" on Setup Checklist did nothing visible** (before the salary account exists). It was a jump-link to
+  `#salary-account`, but the onboarding window stayed open on top. Now it closes the window, scrolls to the
+  "Open salary account" box (`scroll-mt-24` keeps it below the top bar) and puts the cursor in the BVN box.
+  Tested in a real browser with Playwright.
 - **All full activity tables** (Transactions, Transfer History, admin Financial Activity and Wallet activity) now
   use Figma's small one-line rows: long destinations and dates end in "…" (hover shows them whole). The dashboard's
   short list keeps its larger text.
