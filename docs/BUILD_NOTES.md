@@ -849,8 +849,26 @@ from Figma. These changes close every gap found. Owner's decisions are marked �
   world standard, E.164). The KYC step's phone question stays Nigeria-only, because KYC is Nigeria-only.
 - ✔ **"Run split now" removed** from the dashboard (not in Figma). Splits still run by themselves when salary
   arrives. File to delete by hand: `frontend/src/components/RunSplitDialog.tsx` (nothing uses it now).
-- **Not checked against Figma:** the user's own Split Rules and Destination tables. The screenshots I had didn't show
-  whether they have tick boxes, so they were left as they are.
+- **User's Split Rules page** (checked against a new Figma screenshot):
+  - tick boxes added to the "All Salary Rules" table;
+  - the destination reads like Figma: "Mrs. Funke Adebayo (GTBank)" for a person, "(wallet)" for a wallet;
+  - removed the status pill after each rule's name (not in Figma; the first action icon still shows pause ⏸ or
+    play ▶, and the All / Active / Paused filter shows status);
+  - footer is "Showing N of M activity entries" (the longer explanation is gone; R2 still explains the rules);
+  - Create Split Rule window: no "1 runs first" hint under Priority, and no label or hint text around the amount
+    box (`TextField hideLabel`: hidden on screen, still read by screen readers).
+- **Dashboard windows** (account window, "Sign out of Paysplit?", Complete Onboarding) were checked against Figma:
+  already built (see S1, S2).
+- **Beneficiary detail page** (Destinations → a person; checked against Figma):
+  - Transfer History: tick boxes, **no search box**, and a ⬇ at the end of each row (opens the receipt, whose
+    Export saves it). `ActivityTable` gained `hideSearch` and `rowIcon="download"` for this.
+  - removed the **Edit** button at the top (not in Figma; a beneficiary is still edited from the Destinations list);
+  - "Total Allocated" has Figma's ›, which jumps down to Transfer History; its note is "Cumulative salary split";
+  - Linked Rule card: "Allocation Method & Value", no status pill, "Last Modified: Nov 21, 2025";
+  - account number in the normal font; "Narration:".
+- **All full activity tables** (Transactions, Transfer History, admin Financial Activity and Wallet activity) now
+  use Figma's small one-line rows: long destinations and dates end in "…" (hover shows them whole). The dashboard's
+  short list keeps its larger text.
 
 ---
 

@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Spinner } from '../components/ui'
 import { Modal } from '../components/Modal'
 import { RuleForm } from '../components/RuleForm'
+import { TickBox } from '../components/TickBox'
+import { useTicks } from '../lib/ticks'
 import { api } from '../lib/api'
 import { formatBps, formatDateTime, formatNaira, koboToInput, parseNaira } from '../lib/money'
 import { notApplicable, skipLabel } from '../lib/labels'
@@ -13,11 +15,6 @@ import type { Beneficiary, Insights, Rule, Settings, Wallet } from '../lib/types
 // One colour per rule in the allocation bar (cycled if there are more rules than colours).
 const SEGMENT = ['bg-brand-500', 'bg-cyan-400', 'bg-ink-900', 'bg-sky-900', 'bg-blue-800', 'bg-blue-400', 'bg-violet-500', 'bg-emerald-500', 'bg-amber-500', 'bg-rose-500']
 
-const STATUS_LOOK: Record<Rule['status'], string> = {
-  active: 'bg-green-50 text-green-700',
-  draft: 'bg-slate-100 text-slate-700',
-  paused: 'bg-amber-50 text-amber-800',
-}
 
 const FILTERS = ['all', 'active', 'paused', 'draft'] as const
 type Filter = (typeof FILTERS)[number]
@@ -80,6 +77,9 @@ export default function RulesPage() {
       (filter === 'all' || r.status === filter) &&
       (!q || r.name.toLowerCase().includes(q) || r.destination_name.toLowerCase().includes(q)),
   )
+  const ticks = useTicks(shown.map((r) => r.id))
+  // Figma: "Mrs. Funke Adebayo (GTBank)" for a person, "Emergency Fund (wallet)" for a wallet.
+  const bankOf = new Map((beneficiaries.data ?? []).map((b) => [b.id, b.bank_name]))
 
   return (
     <div className="space-y-6">
@@ -231,10 +231,13 @@ export default function RulesPage() {
           {list.length > 0 && shown.length === 0 && <p className="py-8 text-center text-slate-600">No rules match.</p>}
           {shown.length > 0 && (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-xs">
                 <caption className="sr-only">Your split rules, in priority order</caption>
                 <thead className="text-slate-500">
                   <tr className="border-b border-slate-100">
+                    <th scope="col" className="w-8 py-2 pr-3">
+                      <TickBox checked={ticks.all} indeterminate={ticks.some} onChange={ticks.toggleAll} label="Tick every rule" />
+                    </th>
                     <th scope="col" className="py-2 pr-4 font-medium">Rule Name</th>
                     <th scope="col" className="py-2 pr-4 font-medium">Destination</th>
                     <th scope="col" className="py-2 pr-4 font-medium">Method</th>
@@ -249,12 +252,12 @@ export default function RulesPage() {
                     const isActive = r.status === 'active'
                     return (
                       <tr key={r.id} className="border-b border-slate-50">
-                        <td className="py-3 pr-4">
-                          <span className="font-medium text-slate-900">{r.name}</span>{' '}
-                          <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-medium capitalize ${STATUS_LOOK[r.status]}`}>{r.status}</span>
+                        <td className="py-3 pr-3">
+                          <TickBox checked={ticks.has(r.id)} onChange={() => ticks.toggle(r.id)} label={`Tick ${r.name}`} />
                         </td>
+                        <td className="py-3 pr-4 text-slate-900">{r.name}</td>
                         <td className="py-3 pr-4 text-slate-700">
-                          {r.destination_name} <span className="text-slate-500">({r.destination_type === 'wallet' ? 'wallet' : 'bank transfer'})</span>
+                          {r.destination_name} ({r.destination_type === 'wallet' ? 'wallet' : bankOf.get(r.destination_id) ?? 'bank'})
                         </td>
                         <td className="py-3 pr-4 font-medium">{ruleValue(r)}</td>
                         <td className="whitespace-nowrap py-3 pr-4 text-slate-600">{formatDateTime(r.created_at)}</td>
@@ -301,8 +304,7 @@ export default function RulesPage() {
           )}
           {list.length > 0 && (
             <p className="mt-4 text-sm text-slate-500">
-              Showing {shown.length} of {list.length} rules · {active.length} active. Rules run from priority 1 down; a fixed
-              amount that doesn't fit is skipped, never part-paid.
+              Showing {shown.length} of {list.length} activity entries
             </p>
           )}
         </div>

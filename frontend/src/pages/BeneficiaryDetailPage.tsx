@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Spinner } from '../components/ui'
-import { BeneficiaryForm } from '../components/BeneficiaryForm'
 import { ActivityTable } from '../components/ActivityTable'
 import { LinkedRuleCard } from '../components/LinkedRuleCard'
 import { SmallIcon } from '../components/DestinationIcons'
@@ -18,7 +17,6 @@ export default function BeneficiaryDetailPage() {
     queryKey: ['beneficiary-summary', id],
     queryFn: () => api.get<BeneficiarySummary>(`/beneficiaries/${id}/summary`),
   })
-  const [editing, setEditing] = useState(false)
   const [copied, setCopied] = useState(false)
 
   if (summary.isPending) {
@@ -69,17 +67,20 @@ export default function BeneficiaryDetailPage() {
             </Link>
             <p className="text-xl font-semibold text-slate-900">{b.name}</p>
           </div>
-          <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">
-            <SmallIcon d={ICON.edit} /> Edit
-          </button>
         </div>
 
         <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <div className="space-y-4 rounded-2xl bg-slate-50 p-3">
             <section className="rounded-2xl bg-gradient-to-b from-brand-50 to-white p-5 ring-1 ring-slate-200">
-              <h2 className="text-sm font-medium text-slate-700">Total Allocated</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-medium text-slate-700">Total Allocated</h2>
+                {/* Figma's ›: jumps to the transfers that make up this total. */}
+                <a href="#transfer-history" aria-label="See the transfers" className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-slate-900">
+                  <SmallIcon d="m9 6 6 6-6 6" />
+                </a>
+              </div>
               <p className="mt-6 text-3xl font-semibold text-slate-900">{formatNaira(total_sent_kobo)}</p>
-              <p className="mt-1 text-sm text-slate-500">Cumulative salary split (sent or on its way)</p>
+              <p className="mt-1 text-sm text-slate-500">Cumulative salary split</p>
             </section>
 
             <div>
@@ -95,7 +96,7 @@ export default function BeneficiaryDetailPage() {
                     <SmallIcon d="M8 8h11v11H8zM5 16V5h11" />
                   </button>
                 </div>
-                <dd className="font-mono text-3xl tracking-wide text-slate-900">{b.account_number}</dd>
+                <dd className="text-3xl tracking-wide text-slate-900">{b.account_number}</dd>
                 <p aria-live="polite" className="text-xs text-green-700">{copied ? 'Copied' : ''}</p>
               </div>
               <div>
@@ -111,17 +112,25 @@ export default function BeneficiaryDetailPage() {
                 <dd className="font-medium text-slate-900">{humanize(b.category)}</dd>
               </div>
               <div>
-                <dt className="text-sm text-slate-500">Narration</dt>
+                <dt className="text-sm text-slate-500">Narration:</dt>
                 <dd className="font-medium text-slate-900">{b.narration ?? '—'}</dd>
               </div>
             </dl>
           </div>
 
-          <ActivityTable title="Transfer History" fixedType="transfer" destinationId={b.id} emptyText="No transfers to this beneficiary yet." />
+          <div id="transfer-history" className="scroll-mt-24">
+            <ActivityTable
+              title="Transfer History"
+              fixedType="transfer"
+              destinationId={b.id}
+              hideSearch
+              rowIcon="download"
+              emptyText="No transfers to this beneficiary yet."
+            />
+          </div>
         </div>
       </section>
 
-      {editing && <BeneficiaryForm beneficiaryId={b.id} onClose={() => setEditing(false)} />}
     </div>
   )
 }

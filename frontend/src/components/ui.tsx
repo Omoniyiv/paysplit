@@ -39,19 +39,20 @@ export function Button({ loading, variant = 'primary', className = '', children,
 
 type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string
+  hideLabel?: boolean // Figma shows no label; screen readers still hear it
   error?: string
   hint?: string
   leading?: ReactNode
   trailing?: ReactNode
 }
 
-export function TextField({ label, error, hint, leading, trailing, id, className = '', ...rest }: FieldProps) {
+export function TextField({ label, hideLabel = false, error, hint, leading, trailing, id, className = '', ...rest }: FieldProps) {
   const autoId = useId()
   const inputId = id ?? autoId
   const messageId = `${inputId}-message`
   return (
     <div className={className}>
-      <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-slate-700">
+      <label htmlFor={inputId} className={hideLabel ? 'sr-only' : 'mb-1.5 block text-sm font-medium text-slate-700'}>
         {label}
       </label>
       <div className="relative">

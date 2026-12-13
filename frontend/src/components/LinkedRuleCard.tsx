@@ -5,7 +5,7 @@ import { RuleForm } from './RuleForm'
 import { SmallIcon } from './DestinationIcons'
 import { ICON } from '../lib/icons'
 import { api } from '../lib/api'
-import { formatBps, formatDateTime, formatNaira } from '../lib/money'
+import { formatBps, formatDate, formatNaira } from '../lib/money'
 import type { Beneficiary, LinkedRule, Rule, Wallet } from '../lib/types'
 
 // Figma "Linked Rule": the rule that feeds this wallet or beneficiary, with "Reconfigure Rule".
@@ -48,23 +48,18 @@ export function LinkedRuleCard({ rule, destination, layout = 'row' }: { rule: Li
     <div className="rounded-2xl border border-slate-200 bg-white p-4">
       <div className={layout === 'row' ? 'flex flex-wrap items-center justify-between gap-4' : 'space-y-3'}>
         <div>
-          <p className="text-sm text-slate-500">Allocation Method/Value</p>
-          <p className="text-lg font-semibold text-slate-900">
-            {value}{' '}
-            <span className={`ml-1 rounded-full px-2 py-0.5 align-middle text-xs font-medium capitalize ${rule.status === 'active' ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-600'}`}>
-              {rule.status}
-            </span>
-          </p>
+          <p className="text-sm text-slate-500">Allocation Method &amp; Value</p>
+          <p className="text-lg font-semibold text-slate-900">{value}</p>
         </div>
         {layout === 'row' ? (
           <div className="flex items-center gap-4">
-            <span className="text-sm text-slate-500">Last Modified: {formatDateTime(rule.updated_at)}</span>
+            <span className="text-sm text-slate-500">Last Modified: {formatDate(rule.updated_at)}</span>
             {button}
           </div>
         ) : (
           <>
             <div className="[&>button]:w-full">{button}</div>
-            <p className="text-sm text-slate-500">Last Modified: {formatDateTime(rule.updated_at)}</p>
+            <p className="text-sm text-slate-500">Last Modified: {formatDate(rule.updated_at)}</p>
           </>
         )}
       </div>

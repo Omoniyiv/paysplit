@@ -61,6 +61,8 @@ export function ActivityTable({
   emptyText = 'Salary and splits will be displayed here.',
   apiBase = '',
   initialSearch = '',
+  hideSearch = false,
+  rowIcon = 'chevron',
 }: {
   title: string
   pageSize?: number
@@ -73,6 +75,8 @@ export function ActivityTable({
   emptyText?: string
   apiBase?: string // '' = the signed-in user; '/admin/users/<id>/view' = an admin looking at that user
   initialSearch?: string // from the top bar's search button
+  hideSearch?: boolean // Figma's Transfer History on a beneficiary has no search box
+  rowIcon?: 'chevron' | 'download' // last column: › or ⬇ (both open the receipt, whose Export saves it)
 }) {
   const [chosen, setFilter] = useState<ActivityFilter>(filters[0].value)
   const filter = fixedType ?? chosen
@@ -107,6 +111,7 @@ export function ActivityTable({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
         <div className="flex flex-wrap items-center gap-2">
+          {!hideSearch && (
           <label className="relative">
             <span className="sr-only">Search transactions</span>
             <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -124,6 +129,7 @@ export function ActivityTable({
               className="h-10 w-44 rounded-xl border border-slate-300 bg-white pl-9 pr-3 text-sm outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-100"
             />
           </label>
+          )}
           {!fixedType && (
           <div role="group" aria-label="Filter transactions" className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">
             {filters.map((f) => (
@@ -164,7 +170,8 @@ export function ActivityTable({
         )}
         {list.data && list.data.items.length > 0 && (
           <div className={`overflow-x-auto ${list.isFetching ? 'opacity-60' : ''}`}>
-            <table className="w-full text-left text-sm">
+            {/* Figma's full tables use small, one-line rows; the dashboard's short list keeps the larger text. */}
+            <table className={`w-full text-left ${compact ? 'text-sm' : 'text-xs'}`}>
               <caption className="sr-only">{title}. Select a row's name to see its details.</caption>
               <thead className="text-slate-500">
                 <tr className="border-b border-slate-100">
@@ -198,35 +205,41 @@ export function ActivityTable({
                         </td>
                       )}
                       {!compact && (
-                        <td className="max-w-40 truncate py-3 pr-4 font-mono text-xs text-slate-500" title={it.reference}>
+                        <td className="max-w-40 truncate whitespace-nowrap py-3 pr-4 text-slate-700" title={it.reference}>
                           {it.reference}
                         </td>
                       )}
                       <td className="py-3 pr-4">
                         <div className="flex items-center gap-3">
                           <KindIcon kind={it.kind} />
-                          <div>
+                          <div className={compact ? '' : 'flex min-w-0 max-w-32 items-center'}>
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation()
                                 setOpen(it)
                               }}
-                              className="text-left font-medium text-slate-900 hover:underline"
+                              title={it.title}
+                              className={`text-left text-slate-900 hover:underline ${compact ? 'font-medium' : 'truncate whitespace-nowrap'}`}
                             >
                               {it.title}
                             </button>
                             {it.simulated && (
                               <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">Sandbox</span>
                             )}
-                            <span className="block text-xs text-slate-500">{it.destination}</span>
+                            {compact && <span className="block text-xs text-slate-500">{it.destination}</span>}
                           </div>
                         </div>
                       </td>
                       <td className="py-3 pr-4">
                         <span className={`rounded-lg px-2 py-1 text-xs font-medium ${cat.soft} ${cat.fg}`}>{humanize(it.category)}</span>
                       </td>
-                      <td className="whitespace-nowrap py-3 pr-4 text-slate-600">{formatDateTime(it.occurred_at)}</td>
+                      <td
+                        className={`whitespace-nowrap py-3 pr-4 text-slate-600 ${compact ? '' : 'max-w-24 truncate'}`}
+                        title={formatDateTime(it.occurred_at)}
+                      >
+                        {formatDateTime(it.occurred_at)}
+                      </td>
                       <td className="py-3 pr-4">
                         <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${st.cls}`}>{st.label}</span>
                       </td>
@@ -234,7 +247,15 @@ export function ActivityTable({
                         <Amount item={it} />
                       </td>
                       {!compact && (
-                        <td className="py-3 pl-2 text-slate-400" aria-hidden="true">›</td>
+                        <td className="py-3 pl-2 text-slate-500" aria-hidden="true">
+                          {rowIcon === 'download' ? (
+                            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2">
+                              <path d="M12 4v11m0 0-4-4m4 4 4-4M5 15v4h14v-4" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          ) : (
+                            '›'
+                          )}
+                        </td>
                       )}
                     </tr>
                   )

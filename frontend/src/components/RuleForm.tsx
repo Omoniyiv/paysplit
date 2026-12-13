@@ -237,7 +237,7 @@ export function RuleFields({
           onChange={(e) => setName(e.target.value)}
           error={fieldError('name')}
         />
-        <SelectField label="Priority" value={priority} onChange={(e) => setPriority(e.target.value)} error={fieldError('priority')} hint="1 runs first">
+        <SelectField label="Priority" value={priority} onChange={(e) => setPriority(e.target.value)} error={fieldError('priority')}>
           {Array.from({ length: 10 }, (_, i) => i + 1).map((p) => (
             <option key={p} value={p}>{p}</option>
           ))}
@@ -345,6 +345,7 @@ export function RuleFields({
         <TextField
           className="mt-3"
           label={method === 'fixed' ? 'Amount' : 'Percentage of each inflow'}
+          hideLabel
           inputMode="decimal"
           placeholder={method === 'fixed' ? 'e.g ₦30,000' : 'e.g 10'}
           leading={method === 'fixed' ? '₦' : undefined}
@@ -352,7 +353,6 @@ export function RuleFields({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           error={fieldError(method === 'fixed' ? 'amount_kobo' : 'percentage_bps')}
-          hint={method === 'fixed' ? "If there isn't enough left, this rule is skipped that time, never part-paid." : 'Taken from the whole inflow, before other rules.'}
         />
       </fieldset>
 
