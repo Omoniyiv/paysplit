@@ -91,6 +91,8 @@ type detailsRequest struct {
 	FirstName string `json:"first_name"`
 	LastName  string `json:"last_name"`
 	Phone     string `json:"phone"`
+
+	phoneOptional bool // set by the server, never from JSON: admins may leave the phone empty
 }
 
 func (req *detailsRequest) validate(locked bool, current Settings) (string, map[string]string) {
@@ -108,6 +110,9 @@ func (req *detailsRequest) validate(locked bool, current Settings) (string, map[
 	}
 	if locked && req.LastName != current.LastName {
 		errs["last_name"] = "Your name was checked against your ID, so it can't be changed here. Contact support if it's wrong."
+	}
+	if req.phoneOptional && strings.TrimSpace(req.Phone) == "" {
+		return "", errs
 	}
 	phone, ok := NormalizeNigerianPhone(req.Phone)
 	if !ok {
@@ -130,13 +135,14 @@ func (h *Handler) UpdateDetails(w http.ResponseWriter, r *http.Request) {
 		internalError(w, "load settings", err)
 		return
 	}
+	req.phoneOptional = user.Role == "admin"
 	phone, errs := req.validate(current.NamesLocked, current)
 	if len(errs) > 0 {
 		httpx.WriteValidation(w, errs)
 		return
 	}
 	if _, err := h.Pool.Exec(ctx,
-		`UPDATE users SET first_name = $2, last_name = $3, phone = $4, updated_at = now() WHERE id = $1`,
+		`UPDATE users SET first_name = $2, last_name = $3, phone = NULLIF($4, ''), updated_at = now() WHERE id = $1`,
 		user.ID, req.FirstName, req.LastName, phone); err != nil {
 		internalError(w, "update details", err)
 		return

@@ -24,6 +24,9 @@ import AdminLoginPage from './pages/AdminLoginPage'
 import AdminOverviewPage from './pages/AdminOverviewPage'
 import AdminUsersPage from './pages/AdminUsersPage'
 import ProfilePage from './pages/ProfilePage'
+import AnalyticsPage from './pages/AnalyticsPage'
+import AdminUserPage from './pages/AdminUserPage'
+import AdminSettingsPage from './pages/AdminSettingsPage'
 
 
 export default function App() {
@@ -46,6 +49,7 @@ export default function App() {
           <Route path="/app/wallets/beneficiaries/:id" element={<BeneficiaryDetailPage />} />
           <Route path="/app/rules" element={<RulesPage />} />
           <Route path="/app/settings" element={<ProfilePage />} />
+          <Route path="/app/analytics" element={<AnalyticsPage />} />
         </Route>
       </Route>
 
@@ -54,6 +58,8 @@ export default function App() {
         <Route element={<AdminLayout />}>
           <Route path="/admin" element={<AdminOverviewPage />} />
           <Route path="/admin/users" element={<AdminUsersPage />} />
+          <Route path="/admin/users/:id" element={<AdminUserPage />} />
+          <Route path="/admin/settings" element={<AdminSettingsPage />} />
           <Route path="/admin/transfers" element={<AdminTransfersPage />} />
         </Route>
       </Route>

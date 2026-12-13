@@ -37,6 +37,18 @@ func TestDetailsValidate(t *testing.T) {
 			t.Fatalf("unexpected %v", errs)
 		}
 	})
+	t.Run("admins may leave the phone empty", func(t *testing.T) {
+		req := detailsRequest{FirstName: "Ada", LastName: "Obi", Phone: " ", phoneOptional: true}
+		if phone, errs := req.validate(false, current); len(errs) != 0 || phone != "" {
+			t.Fatalf("got %q %v", phone, errs)
+		}
+	})
+	t.Run("users may not", func(t *testing.T) {
+		req := detailsRequest{FirstName: "Ada", LastName: "Obi", Phone: ""}
+		if _, errs := req.validate(false, current); errs["phone"] == "" {
+			t.Fatal("expected a phone error")
+		}
+	})
 	t.Run("bad phone", func(t *testing.T) {
 		req := detailsRequest{FirstName: "Ada", LastName: "Obi", Phone: "12345"}
 		if _, errs := req.validate(false, current); errs["phone"] == "" {

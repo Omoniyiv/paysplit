@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Alert, Button, Spinner } from '../components/ui'
 import { StatusBadge } from '../components/StatusBadge'
@@ -9,7 +9,9 @@ import { formatDateTime, formatNaira } from '../lib/money'
 import type { SplitList } from '../lib/types'
 
 export default function TransactionsPage() {
-  const [tab, setTab] = useState<'activity' | 'runs'>('activity')
+  const [params] = useSearchParams()
+  // ?tab=splits (from Analytics) opens the split-runs tab
+  const [tab, setTab] = useState<'activity' | 'runs'>(params.get('tab') === 'splits' ? 'runs' : 'activity')
   const [filters, setFilters] = useState<{ type: ActivityFilter; search: string }>({ type: 'all', search: '' })
   const onFiltersChange = useCallback((f: { type: ActivityFilter; search: string }) => setFilters(f), [])
   const exportHref = `/api/activity/export?type=${filters.type}&search=${encodeURIComponent(filters.search)}`

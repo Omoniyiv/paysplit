@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Logo } from './Logo'
 import { Button } from './ui'
+import { Avatar } from './Avatar'
 import { useMe } from '../lib/auth'
 import { api } from '../lib/api'
 
@@ -9,6 +10,7 @@ const links = [
   { to: '/admin', label: 'Overview', end: true },
   { to: '/admin/users', label: 'Manage Users', end: false },
   { to: '/admin/transfers', label: 'Transfers', end: false },
+  { to: '/admin/settings', label: 'Settings', end: false },
 ]
 
 export function AdminLayout() {
@@ -58,12 +60,14 @@ export function AdminLayout() {
             <Link to="/app" className="hidden text-sm font-medium text-slate-600 hover:text-slate-900 sm:inline">
               My account
             </Link>
-            <span className="hidden items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5 text-sm md:inline-flex">
-              <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-brand-100 font-semibold text-brand-700">
-                {firstName.charAt(0).toUpperCase()}
-              </span>
+            <Link
+              to="/admin/settings"
+              className="hidden items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50 md:inline-flex"
+            >
+              <Avatar firstName={firstName || '?'} photoVersion={me.data?.photo_version} />
               {firstName}
-            </span>
+              <span className="sr-only">: settings</span>
+            </Link>
             <Button variant="secondary" className="h-10" loading={logout.isPending} onClick={() => logout.mutate()}>
               Log out
             </Button>

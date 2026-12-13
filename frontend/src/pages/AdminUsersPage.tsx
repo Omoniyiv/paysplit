@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Spinner, TextField } from '../components/ui'
 import { Modal } from '../components/Modal'
@@ -51,7 +51,9 @@ export default function AdminUsersPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-slate-900">Users</h1>
-        <p className="text-slate-600">Everyone registered on PaySplit, their verification and salary accounts.</p>
+        <nav aria-label="Breadcrumb" className="mt-1 text-sm text-slate-500">
+          <Link to="/admin" className="text-brand-600 hover:underline">Dashboard</Link> / Manage Users
+        </nav>
       </div>
 
       {o && (
@@ -162,11 +164,25 @@ export default function AdminUsersPage() {
                       <td className="py-3 pr-4">{u.expected_salary_day ? ordinal(u.expected_salary_day) : '—'}</td>
                       <td className="py-3 pr-4 text-right">{u.last_salary_kobo ? formatNaira(u.last_salary_kobo) : '—'}</td>
                       <td className="py-3 text-right">
-                        {u.has_salary_account && simulation && (
-                          <Button className="h-9 whitespace-nowrap px-3 text-sm" onClick={() => setPaying(u)}>
-                            Pay salary
-                          </Button>
-                        )}
+                        <div className="flex items-center justify-end gap-2">
+                          {u.has_salary_account && simulation && (
+                            <Button className="h-9 whitespace-nowrap px-3 text-sm" onClick={() => setPaying(u)}>
+                              Pay salary
+                            </Button>
+                          )}
+                          {u.role === 'user' && (
+                            <Link
+                              to={`/admin/users/${u.id}`}
+                              aria-label={`View ${u.first_name} ${u.last_name}`}
+                              className="grid size-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            >
+                              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                                <circle cx="12" cy="12" r="3" />
+                              </svg>
+                            </Link>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}

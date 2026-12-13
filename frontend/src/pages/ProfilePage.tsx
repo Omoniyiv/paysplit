@@ -1,12 +1,14 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, PasswordField, Spinner, TextField } from '../components/ui'
+import { Alert, Button, Spinner } from '../components/ui'
 import { Modal } from '../components/Modal'
 import { Avatar } from '../components/Avatar'
 import { CopyButton } from '../components/CopyButton'
 import { CategoryIcon } from '../components/CategoryIcon'
 import { SalarySourceFields } from '../components/SalarySourceFields'
+import { PersonalDetailsForm } from '../components/PersonalDetailsForm'
+import { ChangePasswordForm } from '../components/ChangePasswordForm'
 import { api, ApiError } from '../lib/api'
 import { useMe } from '../lib/auth'
 import { walletStyle } from '../lib/categories'
@@ -288,73 +290,6 @@ function useSaveSettings<B>(path: string, alsoRefresh: string[] = []) {
   })
 }
 
-function SavedNote({ show }: { show: boolean }) {
-  return (
-    <span role="status" className="text-sm text-green-700">
-      {show ? 'Saved' : ''}
-    </span>
-  )
-}
-
-function PersonalDetailsForm({ settings }: { settings: Settings }) {
-  const localPhone = settings.phone?.replace(/^\+234/, '') ?? ''
-  const [first, setFirst] = useState(settings.first_name)
-  const [last, setLast] = useState(settings.last_name)
-  const [phone, setPhone] = useState(localPhone)
-  const save = useSaveSettings<{ first_name: string; last_name: string; phone: string }>('/me/details', ['me'])
-  const error = save.error instanceof ApiError ? save.error : null
-  const dirty = first !== settings.first_name || last !== settings.last_name || phone !== localPhone
-  const lockedHint = settings.names_locked ? 'Checked against your ID, so it can’t be changed here.' : undefined
-
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    save.mutate({ first_name: first, last_name: last, phone })
-  }
-
-  return (
-    <form noValidate onSubmit={submit} className="space-y-4">
-      {error && Object.keys(error.fields).length === 0 && <Alert>{error.message}</Alert>}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          label="First name"
-          autoComplete="given-name"
-          value={first}
-          onChange={(e) => setFirst(e.target.value)}
-          readOnly={settings.names_locked}
-          hint={lockedHint}
-          error={error?.fields.first_name}
-        />
-        <TextField
-          label="Last name"
-          autoComplete="family-name"
-          value={last}
-          onChange={(e) => setLast(e.target.value)}
-          readOnly={settings.names_locked}
-          hint={lockedHint}
-          error={error?.fields.last_name}
-        />
-        <TextField label="Email address" type="email" value={settings.email} readOnly hint="Your sign-in email can't be changed." />
-        <TextField
-          label="Phone Number"
-          type="tel"
-          autoComplete="tel-national"
-          inputMode="tel"
-          leading="+234"
-          placeholder="803 123 4567"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          error={error?.fields.phone}
-          hint="Nigerian mobile number"
-        />
-      </div>
-      <div className="flex items-center justify-end gap-3">
-        <SavedNote show={save.isSuccess && !dirty} />
-        <Button type="submit" loading={save.isPending} disabled={!dirty}>Save changes</Button>
-      </div>
-    </form>
-  )
-}
-
 const EMAIL_SWITCHES: { key: keyof NotificationPrefs; label: string }[] = [
   { key: 'salary_received', label: 'Email me when my salary arrives' },
   { key: 'split_summary', label: 'Email me a summary after each salary split' },
@@ -475,71 +410,19 @@ function SecurityPanel({ passwordUpdatedAt }: { passwordUpdatedAt: string }) {
 }
 
 function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const [current, setCurrent] = useState('')
-  const [next, setNext] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const change = useMutation({
-    mutationFn: () =>
-      api.post<{ password_updated_at: string }>('/me/password', {
-        current_password: current,
-        new_password: next,
-        confirm_password: confirm,
-      }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['settings'] }),
-  })
-  const error = change.error instanceof ApiError ? change.error : null
-
-  if (change.isSuccess) {
-    return (
-      <Modal title="Password changed" onClose={onClose}>
-        <Alert tone="success">
-          Your password has been changed. Any other devices were signed out, and we've emailed you a confirmation.
-        </Alert>
-        <Button className="mt-6 w-full" onClick={onClose}>Done</Button>
-      </Modal>
-    )
-  }
-
+  const [done, setDone] = useState(false)
   return (
-    <Modal title="Change password" onClose={onClose} busy={change.isPending}>
-      <form
-        noValidate
-        className="space-y-5"
-        onSubmit={(e) => {
-          e.preventDefault()
-          change.mutate()
-        }}
-      >
-        {error && Object.keys(error.fields).length === 0 && <Alert>{error.message}</Alert>}
-        <PasswordField
-          label="Current password"
-          autoComplete="current-password"
-          value={current}
-          onChange={(e) => setCurrent(e.target.value)}
-          error={error?.fields.current_password}
-        />
-        <PasswordField
-          label="New password"
-          autoComplete="new-password"
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
-          error={error?.fields.new_password}
-          hint="At least 8 characters, with a letter and a number."
-        />
-        <PasswordField
-          label="Confirm new password"
-          autoComplete="new-password"
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-          error={error?.fields.confirm_password}
-        />
-        <p className="text-sm text-slate-500">Other devices signed in to your account will be signed out.</p>
-        <div className="grid grid-cols-2 gap-3">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={change.isPending}>Cancel</Button>
-          <Button type="submit" loading={change.isPending}>Change password</Button>
-        </div>
-      </form>
+    <Modal title={done ? 'Password changed' : 'Change password'} onClose={onClose}>
+      {done ? (
+        <>
+          <Alert tone="success">
+            Your password has been changed. Any other devices were signed out, and we've emailed you a confirmation.
+          </Alert>
+          <Button className="mt-6 w-full" onClick={onClose}>Done</Button>
+        </>
+      ) : (
+        <ChangePasswordForm onCancel={onClose} onChanged={() => setDone(true)} />
+      )}
     </Modal>
   )
 }

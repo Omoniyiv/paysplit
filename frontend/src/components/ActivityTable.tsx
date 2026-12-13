@@ -57,6 +57,7 @@ export function ActivityTable({
   filters = DEFAULT_FILTERS,
   destinationId,
   emptyText = 'Salary and splits will be displayed here.',
+  apiBase = '',
 }: {
   title: string
   pageSize?: number
@@ -67,6 +68,7 @@ export function ActivityTable({
   filters?: FilterOption[] // the filter buttons to show (first one is the default)
   destinationId?: string // show only one wallet's or beneficiary's activity
   emptyText?: string
+  apiBase?: string // '' = the signed-in user; '/admin/users/<id>/view' = an admin looking at that user
 }) {
   const [chosen, setFilter] = useState<ActivityFilter>(filters[0].value)
   const filter = fixedType ?? chosen
@@ -85,10 +87,10 @@ export function ActivityTable({
   }, [filter, debounced, onFiltersChange])
 
   const list = useQuery({
-    queryKey: ['activity', filter, debounced, page, pageSize, destinationId ?? ''],
+    queryKey: ['activity', apiBase, filter, debounced, page, pageSize, destinationId ?? ''],
     queryFn: () =>
       api.get<ActivityList>(
-        `/activity?type=${filter}&search=${encodeURIComponent(debounced)}&page=${page}&limit=${pageSize}` +
+        `${apiBase}/activity?type=${filter}&search=${encodeURIComponent(debounced)}&page=${page}&limit=${pageSize}` +
           (destinationId ? `&destination_id=${destinationId}` : ''),
       ),
     placeholderData: keepPreviousData,
@@ -233,7 +235,7 @@ export function ActivityTable({
         </div>
       )}
 
-      {open && <ReceiptDialog item={open} onClose={() => setOpen(null)} />}
+      {open && <ReceiptDialog item={open} apiBase={apiBase} onClose={() => setOpen(null)} />}
     </section>
   )
 }

@@ -219,6 +219,9 @@ docs/BUILD_NOTES.md   (this file)
 | PUT | `/api/me/notifications` | user | the four email switches |
 | POST | `/api/me/password` | user, 5 per 15 min | change password, signs out other devices |
 | GET / PUT / DELETE | `/api/me/photo` | user | profile photo (PUT body is the picture itself) |
+| GET | `/api/analytics?period=` | user | the four Analytics cards (this_month, last_month, last_3_months, this_year) |
+| GET | `/api/admin/users/{userID}` | admin | one user's header, cards, account and KYC checklist (phone masked) |
+| GET | `/api/admin/users/{userID}/view/...` | admin, **GET only** | read-only window: `activity`, `activity/{kind}/{id}`, `insights`, `rules`, `wallets`, `beneficiaries`, `salary-account`, `photo` |
 | GET/POST | `/api/kyc` | user (POST 5 per 10 min) | status / verify identity |
 | GET | `/api/salary-account` | user | account, balance, payday |
 | POST | `/api/salary-account` | KYC-approved | open the account (BVN/NIN re-entry) |
@@ -608,6 +611,73 @@ dashboard. In a private window it opens by itself; otherwise click **Start setup
 
 **Research:** "React component composition", "render props vs config props", "wizard stepper accessibility
 aria-current step", "PCI DSS scope card data".
+
+### AN1 Analytics (Figma 6211:49392)
+
+**Four cards** for a chosen period (this month, last month, last 3 months, this year). The numbers come from
+`GET /api/analytics` (`activity/analytics.go`):
+
+| Card | Big number | Small print |
+|---|---|---|
+| Total Confirmed Inflow | salary received in the period | "From N incoming payments", and "% Split" (payments the split has run on) |
+| Total Funds Distributed | wallet moves + **successful** bank transfers | "% ratio" of the inflow; money still on its way is shown separately |
+| Rule Execution Success | settled ÷ (settled + failed) | "N held · N condition skips", "N Settled" |
+| Monthly Target Attainment | monthly-target rules that reached their target this month ÷ all of them | "1 of 2 Met" |
+
+**Why "condition skips" don't lower the success rate:** a rule that didn't apply (wrong sender, below the
+minimum, target already reached) did its job correctly by staying quiet. Only real failures (failed transfer,
+not enough money) count against it. **Held** transfers aren't counted either way until they finish.
+
+The chart and the partition ring reuse `/api/insights`. The chart has its own "Last 6 / 9 / 12 months" choice.
+`periodBounds` is a pure function with a test: the month starts at midnight Lagos time, not UTC.
+
+How to reach it: the **Analytics** button on the dashboard (Figma's top menu has only four items, so it isn't added there).
+
+### AD2 Admin: one user's page (Figma 6497:6526, 6560:14249, 6560:15035, 6560:16571, 6634:6464)
+
+From **Manage Users**, the **eye** icon opens `/admin/users/<id>`: a header, four cards (wallets and their total
+balance, beneficiaries and categories, active rules, payday) and five tabs:
+**Transactions · Split · Wallets · Beneficiary · Profile & Verification**.
+
+**The big idea: a read-only window.** The admin needs to see exactly what the user sees: their activity, rules,
+wallets and recipients. Writing admin copies of all those lists would double the code. Instead,
+`admin/view.go` adds a middleware, `ViewAs`, on `/api/admin/users/{userID}/view/...`. It:
+1. runs only after `RequireUser` + `RequireAdmin`;
+2. **refuses everything except GET** (405 "read_only"), so nothing can be changed through it;
+3. loads the chosen user (role `user` only, never another admin) and swaps the "who is asking" slip
+   (`auth.WithUser`), so the user's own list handlers answer with that user's data.
+
+Village picture: the chief may be shown around your hut to check all is well, but isn't handed your hoe or your
+cooking pot. Looking is allowed; touching is not.
+
+**Privacy:** the phone number is masked (`+234 803 ••• 1928`), the ID number was already stored masked, and each time
+an admin opens a user, `admin.viewed_user:<id>` is written to the audit log.
+
+**Not built from Figma:** the eye and bin icons on each beneficiary row. A bin would let an admin delete a user's
+recipient, which an admin should not do silently. The page is deliberately read-only.
+
+**Frontend:** `pages/AdminUserPage.tsx`. `ActivityTable` and `ReceiptDialog` gained an `apiBase` prop (`''` for
+the user, `/admin/users/<id>/view` for the admin), and it is part of the cache key so the two never mix.
+
+### AD3 Admin Settings (Figma 6464:20118)
+
+`/admin/settings`: the admin's card (photo, name, email as account ID, created date, **Sign Out**), personal
+details, and an **inline** change-password form, as in Figma. The forms were moved out of the Profile page into
+`PersonalDetailsForm.tsx` and `ChangePasswordForm.tsx`, so users and admins share one copy. Admins may leave the
+phone empty (users need it for KYC). The server decides that from the role, never from the browser.
+The admin's name pill in the top bar now shows their photo and opens Settings.
+
+**Files (AN1–AD3):**
+- Backend new: `activity/analytics.go` (+ test), `admin/view.go` (+ test).
+- Backend changed: `auth/session.go` (`WithUser`), `profile/settings.go` (phone optional for admins), `admin/admin.go`
+  (`{userID}` route name), `main.go` (routes).
+- Frontend new: `pages/AnalyticsPage.tsx`, `pages/AdminUserPage.tsx`, `pages/AdminSettingsPage.tsx`,
+  `components/PersonalDetailsForm.tsx`, `components/ChangePasswordForm.tsx`.
+- Frontend changed: `App.tsx`, `AdminLayout.tsx`, `AdminUsersPage.tsx` (eye link, breadcrumb), `AppHome.tsx` (Analytics
+  button), `TransactionsPage.tsx` (`?tab=splits`), `ActivityTable.tsx`, `ReceiptDialog.tsx`, `Avatar.tsx`, `ProfilePage.tsx`, `lib/types.ts`.
+
+**Research:** "middleware pattern Go", "principle of least privilege", "read-only admin impersonation audit",
+"KPI definitions success rate denominator".
 
 ---
 

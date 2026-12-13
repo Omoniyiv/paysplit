@@ -195,6 +195,7 @@ func main() {
 			p.Get("/activity/export", activityHandler.Export)
 			p.Get("/activity/{kind}/{id}", activityHandler.Detail)
 			p.Get("/insights", activityHandler.Insights)
+			p.Get("/analytics", activityHandler.Analytics)
 
 			p.Route("/wallets", func(wr chi.Router) {
 				wr.Get("/", destHandler.ListWallets)
@@ -241,7 +242,20 @@ func main() {
 				ar.Post("/transfers/{id}/resend-otp", transferHandler.ResendOTP)
 				ar.Get("/overview", adminHandler.Overview)
 				ar.Get("/users", adminHandler.Users)
-				ar.Post("/users/{id}/pay-salary", adminHandler.PaySalary)
+				ar.Get("/users/{userID}", adminHandler.UserDetail)
+				// Read-only window into one user's data, through the user's own GET routes (see admin/view.go).
+				ar.Route("/users/{userID}/view", func(v chi.Router) {
+					v.Use(adminHandler.ViewAs)
+					v.Get("/activity", activityHandler.List)
+					v.Get("/activity/{kind}/{id}", activityHandler.Detail)
+					v.Get("/insights", activityHandler.Insights)
+					v.Get("/rules", rulesHandler.List)
+					v.Get("/wallets", destHandler.ListWallets)
+					v.Get("/beneficiaries", destHandler.ListBeneficiaries)
+					v.Get("/salary-account", salaryHandler.Get)
+					v.Get("/photo", profileHandler.Photo)
+				})
+				ar.Post("/users/{userID}/pay-salary", adminHandler.PaySalary) // same {userID} name as the routes below
 			})
 		})
 	})

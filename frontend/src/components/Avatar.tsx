@@ -6,13 +6,15 @@ export function Avatar({
   photoVersion,
   size = 'size-7',
   text = 'text-sm',
+  src,
 }: {
   firstName: string
   photoVersion: number | null | undefined
   size?: string
   text?: string
+  src?: string // another address for the photo (an admin viewing a user); the version is still added
 }) {
-  const url = photoUrl(photoVersion)
+  const url = photoVersion && src ? `${src}?v=${photoVersion}` : photoUrl(photoVersion)
   if (url) {
     return <img src={url} alt="" className={`${size} shrink-0 rounded-full object-cover`} />
   }

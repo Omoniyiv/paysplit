@@ -8,10 +8,19 @@ import { activityStatus } from '../lib/labels'
 import type { ActivityDetail, ActivityItem } from '../lib/types'
 
 // "Transaction Details" from Figma: one line of the activity list, explained in full.
-export function ReceiptDialog({ item, onClose }: { item: Pick<ActivityItem, 'kind' | 'id'>; onClose: () => void }) {
+// apiBase: '' for the signed-in user; '/admin/users/<id>/view' when an admin is looking (read-only).
+export function ReceiptDialog({
+  item,
+  onClose,
+  apiBase = '',
+}: {
+  item: Pick<ActivityItem, 'kind' | 'id'>
+  onClose: () => void
+  apiBase?: string
+}) {
   const detail = useQuery({
-    queryKey: ['activity-detail', item.kind, item.id],
-    queryFn: () => api.get<ActivityDetail>(`/activity/${item.kind}/${item.id}`),
+    queryKey: ['activity-detail', apiBase, item.kind, item.id],
+    queryFn: () => api.get<ActivityDetail>(`${apiBase}/activity/${item.kind}/${item.id}`),
   })
 
   return (
@@ -22,12 +31,12 @@ export function ReceiptDialog({ item, onClose }: { item: Pick<ActivityItem, 'kin
         </p>
       )}
       {detail.isError && <Alert>{detail.error.message}</Alert>}
-      {detail.data && <Receipt data={detail.data} />}
+      {detail.data && <Receipt data={detail.data} showSplitLink={apiBase === ''} />}
     </Modal>
   )
 }
 
-function Receipt({ data }: { data: ActivityDetail }) {
+function Receipt({ data, showSplitLink }: { data: ActivityDetail; showSplitLink: boolean }) {
   const { item: it, details: d } = data
   const st = activityStatus(it.status)
   const heading = {
@@ -85,7 +94,7 @@ function Receipt({ data }: { data: ActivityDetail }) {
         </dl>
       </div>
       <div className="no-print mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-sm">
-        {it.execution_id ? (
+        {it.execution_id && showSplitLink ? (
           <Link to={`/app/transactions/${it.execution_id}`} className="font-medium text-brand-600 hover:underline">
             View the whole split →
           </Link>

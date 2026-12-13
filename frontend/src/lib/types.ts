@@ -291,3 +291,55 @@ export type Settings = {
   password_updated_at: string
   notifications: NotificationPrefs
 }
+
+// GET /api/analytics?period=
+export type AnalyticsPeriod = 'this_month' | 'last_month' | 'last_3_months' | 'this_year'
+export type Analytics = {
+  period: AnalyticsPeriod
+  from: string
+  to: string
+  inflow_kobo: number
+  inflow_payments: number
+  inflow_payments_split: number
+  to_wallets_kobo: number
+  to_beneficiaries_kobo: number
+  held_kobo: number
+  settled: number
+  held: number
+  failed: number
+  condition_skips: number
+  monthly_rules: number
+  monthly_rules_met: number
+}
+
+// GET /api/admin/users/{id}
+export type AdminUserDetail = {
+  id: string
+  first_name: string
+  last_name: string
+  email: string
+  country: string | null
+  phone_masked: string | null
+  kyc_status: string
+  joined_at: string
+  photo_version: number | null
+  employer: string | null
+  expected_salary_kobo: number | null
+  expected_salary_day: number | null
+  wallets: number
+  wallet_balance_kobo: number
+  beneficiaries: number
+  beneficiary_categories: number
+  active_rules: number
+  account_name: string | null
+  bank_accounts: { bank_name: string; account_number: string }[]
+  kyc: {
+    provider: string
+    id_type: string
+    id_number_masked: string
+    status: 'approved' | 'rejected' | 'provider_error'
+    liveness_passed: boolean | null
+    selfie_matched: boolean | null
+    created_at: string
+  }[]
+}

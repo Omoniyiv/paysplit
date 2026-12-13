@@ -239,7 +239,7 @@ func (h *Handler) PaySalary(w http.ResponseWriter, r *http.Request) {
 			"Sandbox salary payments are turned off on this server.")
 		return
 	}
-	id := chi.URLParam(r, "id")
+	id := chi.URLParam(r, "userID")
 	if !httpx.IsUUID(id) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "We couldn't find that user.")
 		return

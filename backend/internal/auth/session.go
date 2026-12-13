@@ -38,6 +38,12 @@ type User struct {
 
 type ctxKey struct{}
 
+// WithUser writes a slip by hand. Only admin.ViewAs uses it, to let an admin LOOK at one user's
+// data through that user's own read-only routes (GET only).
+func WithUser(ctx context.Context, u User) context.Context {
+	return context.WithValue(ctx, ctxKey{}, u)
+}
+
 // UserFrom reads the slip. Every protected job uses this to know who is asking.
 func UserFrom(ctx context.Context) (User, bool) {
 	u, ok := ctx.Value(ctxKey{}).(User)

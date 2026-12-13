@@ -151,6 +151,9 @@ export default function AppHome() {
                 <path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </a>
+            <Link to="/app/analytics" className="inline-flex h-12 items-center rounded-xl border border-white/20 px-4 font-medium hover:bg-white/10">
+              Analytics
+            </Link>
             <Link to="/app/wallets?create=1" className="inline-flex h-12 items-center rounded-xl border border-white/20 px-4 font-medium hover:bg-white/10">
               + Create Wallet
             </Link>
