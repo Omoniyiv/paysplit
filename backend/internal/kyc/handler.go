@@ -1,5 +1,3 @@
-
-
 package kyc
 
 import (
@@ -51,6 +49,15 @@ func (h *Handler) Submit(w http.ResponseWriter, r *http.Request) {
 	}
 	provider, err := h.Router.For(*user.Country)
 	if err != nil {
+		// Nigeria is supported, so no provider for it means the server's Dojah keys are missing
+		// (main.go only adds Dojah when DOJAH_APP_ID and DOJAH_SECRET_KEY are both set).
+		// That's our setup problem, not the user's country, so say so and leave a clear log line.
+		if strings.EqualFold(*user.Country, "NG") {
+			log.Printf("kyc: no provider for NG: set DOJAH_APP_ID and DOJAH_SECRET_KEY")
+			httpx.WriteError(w, http.StatusServiceUnavailable, "kyc_unavailable",
+				"Identity verification is temporarily unavailable. Please try again later.")
+			return
+		}
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "unsupported_country",
 			"Identity verification is not available for your country yet.")
 		return
