@@ -885,6 +885,49 @@ from Figma. These changes close every gap found. Owner's decisions are marked �
   use Figma's small one-line rows: long destinations and dates end in "…" (hover shows them whole). The dashboard's
   short list keeps its larger text.
 
+### D1 Deployment: Neon + Render + Vercel
+
+**Why these three (all free):** Neon already held the database. Render runs the Go server. Vercel serves the React
+pages. None of it needs Docker on the laptop: Render builds Go itself ("native Go" runtime). We tried a Dockerfile
+first and dropped it: it added nothing, because the time-zone data is already built into the program
+(`_ "time/tzdata"` in `main.go`).
+
+**How the pieces talk:**
+- The browser only ever talks to **Vercel** (`https://paysplit-eta.vercel.app`).
+- `frontend/vercel.json` passes every `/api/...` request on to Render (`https://paysplit-3q0u.onrender.com`),
+  and sends every other address to `index.html`, so refreshing `/app/rules` doesn't show "404".
+- Because the browser sees one website, the sign-in cookie is an ordinary first-party cookie: no CORS settings,
+  no third-party cookie problems. `APP_URL` starts with `https://`, so cookies are marked Secure.
+- Monnify's webhook goes straight to Render: `https://paysplit-3q0u.onrender.com/api/webhooks/monnify`.
+- Migrations run by themselves when the server starts.
+
+**Render settings:** Language Go, Root Directory `backend`,
+Build `go build -tags netgo -ldflags "-s -w" -o app .`, Start `./app`, Health Check `/health`, Free instance.
+Environment: the names in `backend/.env.example` (values typed into Render only, never committed), plus
+`APP_URL=https://paysplit-eta.vercel.app`, `APP_TIMEZONE=Africa/Lagos`, `TRUSTED_PROXY_HOPS=4`,
+`ALLOW_SIMULATED_PAYINS=true` (sandbox "Pay salary" for the demo; Monnify must still be a sandbox address).
+
+**Vercel settings:** Framework Vite, Root Directory `frontend`, env `VITE_SUPPORT_EMAIL`.
+
+**TRUSTED_PROXY_HOPS = 4, measured, not guessed.** A request passes: visitor → Vercel → Cloudflare → Render.
+Each adds an entry to `X-Forwarded-For`. With the first guess (2), the audit log showed Cloudflare addresses
+for everyone, which would make all visitors share one sign-in rate limit. A temporary switch
+(`LOG_FORWARDED=true`, logs the list on `GET /api/me`) showed four entries with the visitor 4th from the right.
+After setting 4, the chosen address matched the visitor's real IP. The switch was then removed from Render
+(the code stays, off by default). Known limit: someone calling Render directly (skipping Vercel) could still
+write their own entries into that list; acceptable for a sandbox project.
+
+**Free-plan behaviour:** Render sleeps after ~15 minutes without visitors; the first request then takes up to a
+minute. Open `/health` before a demo.
+
+**Webhook test:** Monnify's sandbox bank simulator (websim) is blocked from our network, so the live webhook was
+tested with `cmd/simulate-salary -url https://paysplit-3q0u.onrender.com/api/webhooks/monnify`: a
+Monnify-shaped message sealed with the sandbox secret key (HMAC-SHA512, `monnify-signature`), reference `SIM|…`.
+The live server answered 200, recorded the salary and ran the split.
+
+**Checked after deploy:** "Allocated This Month" showing ₦20,000 on a ₦5,000 rule is correct: the rule was
+₦15,000 for the first salary of the month and ₦5,000 for the second (confirmed from `split_allocations`).
+
 ---
 
 ## 7. Decisions, trade-offs and known gaps
