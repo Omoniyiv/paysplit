@@ -1,3 +1,10 @@
+| **Demo video** |https://www.loom.com/share/565a6eb12892457780148cf16233939d |
+
+
+
+
+
+
 # PaySplit
 
 **Automatic salary splitting.** Each user gets their own salary account number. When salary lands in it, PaySplit
