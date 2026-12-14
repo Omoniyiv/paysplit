@@ -11,14 +11,14 @@ never wrong.
 **Why:** A salary splitter is mostly careful, boring work: read a request, check it, run a few SQL statements
 inside a transaction, answer. Go is built for exactly that. The standard library already has a production-grade
 HTTP server, JSON and crypto (HMAC for webhook signatures, SHA-256 for session tokens). It compiles to one file, so
-deploying is just "build, then run". Its static types caught many mistakes before I ever ran the code. Background
+deploying is just "build, then run". Its static types catch many errors at compile time. Background
 work (the transfer worker, the split sweeper) is a goroutine with a ticker, with no job queue to install.
 
 **Alternatives:** Node.js (Express or NestJS) would have meant one language for front and back, but numbers in
 JavaScript are floating-point by default, which is dangerous for money. Python (Django) is quick to start but adds
 more framework than this needs.
 
-**Cost:** more typing than a framework would need (I wrote SQL and handlers by hand), and Go was new to me.
+**Cost:** more code than a full framework would need, since SQL and handlers are written by hand.
 
 **Libraries:**
 - **chi** (router): small, built on Go's own `net/http`, with good middleware (request IDs, rate limits, real
@@ -78,7 +78,7 @@ live-mode only) and refused transfer recipients, so the core feature couldn't be
 adapter behind it. Switching providers means writing one new adapter, not rewriting the app.
 
 **Cost:** the sandbox needs an OTP for each transfer (an admin approves it), and Monnify's bank simulator was
-blocked from my network. So I built a signed simulator tool and a sandbox-only admin "Pay salary" button. Both are
+not reachable from my development network. So I built a signed simulator tool and a sandbox-only admin "Pay salary" button. Both are
 guarded so they can never move real money.
 
 ## Identity checks (KYC): Dojah (sandbox)

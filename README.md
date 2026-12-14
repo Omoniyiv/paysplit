@@ -118,7 +118,7 @@ Monnify ──webhook──▶ Render   "money arrived in account X"
   is HttpOnly, SameSite=Lax and Secure.
 - Email and reset codes are 6 digits, hashed, valid 15 minutes, with at most 5 wrong guesses.
 - Rate limits on sign-in, sign-up, codes, KYC, password and photo changes, counted per real visitor IP (the
-  number of trusted proxies was measured on the live setup, see `docs/BUILD_NOTES.md` D1).
+  number of trusted proxies was measured on the live deployment).
 - The server enforces every rule (signed in, identity verified, admin, owns the record); hiding a button in the
   browser is never the protection. Another user's record returns 404.
 - Admin views of a user are read-only (GET only). Phone numbers and IDs are masked; full BVN/NIN are never stored.
@@ -211,7 +211,8 @@ frontend/src/
   components/       layout, forms, dialogs, tables, charts
   lib/              API client, types, money formatting, helpers
 docs/
-  BUILD_NOTES.md    full build log: every decision, route, mistake and lesson
+  TECHNICAL_DOCUMENTATION.md  architecture, financial integrity, security, data model, API reference
+  TOOL_CHOICES.md             technology choices, alternatives and trade-offs
 ```
 
 ---
@@ -232,5 +233,5 @@ docs/
 ## Documentation
 
 - [`docs/TOOL_CHOICES.md`](docs/TOOL_CHOICES.md): why each tool was chosen, the alternatives, and the costs.
-- [`docs/BUILD_NOTES.md`](docs/BUILD_NOTES.md): how and why everything was built, every API route, the decisions
-  and trade-offs, and the mistakes we learned from.
+- [`docs/TECHNICAL_DOCUMENTATION.md`](docs/TECHNICAL_DOCUMENTATION.md): architecture, core flows, financial
+  integrity, split engine specification, security, data model, API reference, testing and deployment.

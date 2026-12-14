@@ -6,3 +6,5 @@ dist/
 *.exe
 # Private notes for recording the demo video (kept on this computer only)
 docs/DEMO_SCRIPT.md
+# Private working notes (kept on this computer only)
+docs/BUILD_NOTES.md
